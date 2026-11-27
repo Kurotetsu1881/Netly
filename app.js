@@ -1,0 +1,567 @@
+/* Netly — Maaş Hesaplama · uygulama mantığı (kullanıcı ekranı + yönetici paneli) */
+(function () {
+  'use strict';
+  const { Workbook, validate, isErr, formatValue, numToCol, colToNum, splitAddr } = window.NetlyEngine;
+  const $root = document.getElementById('app');
+  const MAAS = 'MAAŞ';
+
+  /* ================= Yardımcılar ================= */
+  function h(tag, props, ...kids) {
+    const el = document.createElement(tag);
+    for (const k in (props || {})) {
+      const v = props[k]; if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'html') el.innerHTML = v;
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else if (k === 'value' || k === 'checked' || k === 'selected' || k === 'disabled' || k === 'readOnly') el[k] = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of kids.flat(2)) { if (c === null || c === undefined || c === false) continue; el.append(c.nodeType ? c : document.createTextNode(c)); }
+    return el;
+  }
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* yok say */ } },
+    del(k) { try { localStorage.removeItem(k); } catch (e) { /* yok say */ } }
+  };
+  const sess = {
+    get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* yok say */ } },
+    del(k) { try { sessionStorage.removeItem(k); } catch (e) { /* yok say */ } }
+  };
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const TRY = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = (v) => (typeof v === 'number' && isFinite(v)) ? TRY.format(v) : '—';
+  const fmtNum = (n) => (typeof n === 'number') ? n.toLocaleString('tr-TR', { maximumFractionDigits: 6 }) : String(n ?? '');
+  function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+  let toastTimer;
+  function toast(msg) {
+    let t = document.querySelector('.toast');
+    if (!t) { t = h('div', { class: 'toast', role: 'status' }); document.body.append(t); }
+    t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200);
+  }
+  function parseNum(s) {
+    s = String(s).trim().replace(/[\s₺%]/g, '');
+    if (s === '' || s === '-') return 0;
+    const ld = s.lastIndexOf('.'), lc = s.lastIndexOf(',');
+    if (ld >= 0 && lc >= 0) { s = ld > lc ? s.replace(/,/g, '') : s.replace(/\./g, '').replace(',', '.'); }
+    else if (lc >= 0) s = s.replace(',', '.');
+    else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+    const n = Number(s); return isNaN(n) ? NaN : n;
+  }
+  /* Uzaktan gelen / içe aktarılan yapılandırmayı güvenle doğrula (biçim, boyut, tehlikeli anahtarlar). */
+  const BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
+  function validateConfig(c) {
+    try {
+      if (!c || typeof c !== 'object') return false;
+      const ui = c.ui, wb = c.workbook; if (!ui || !wb || !wb.sheets || typeof wb.sheets !== 'object') return false;
+      if (!Array.isArray(ui.inputs) || ui.inputs.length === 0 || ui.inputs.length > 40) return false;
+      for (const i of ui.inputs) {
+        if (typeof i.id !== 'string' || typeof i.label !== 'string' || i.label.length > 80 || typeof i.cell !== 'string' || !/^[A-Z]{1,2}\d{1,3}$/.test(i.cell)) return false;
+        if (i.type === 'select') { if (!Array.isArray(i.options) || i.options.length === 0 || i.options.length > 200) return false; for (const o of i.options) if (typeof o !== 'string' && typeof o !== 'number') return false; }
+        else if (i.type !== 'number') return false;
+      }
+      if (!ui.result || ['matrah', 'brut', 'net'].some((k) => typeof ui.result[k] !== 'string')) return false;
+      if (typeof ui.groupCell !== 'string' || !ui.groupSheet || typeof ui.groupSheet !== 'object') return false;
+      if (typeof ui.appName !== 'string' || ui.appName.length > 40) return false;
+      if (!wb.sheets[MAAS]) return false;
+      let n = 0;
+      for (const sn in wb.sheets) {
+        if (BAD_KEYS.includes(sn) || !/^[\w.\- ÇĞİÖŞÜçğıöşü]{1,40}$/.test(sn)) return false;
+        const sh = wb.sheets[sn]; if (!sh || typeof sh !== 'object') return false;
+        for (const a in sh) {
+          if (!/^[A-Z]{1,3}\d{1,4}$/.test(a)) return false;
+          const v = sh[a];
+          if (typeof v === 'string') { if (v.length > 3000) return false; } else if (typeof v !== 'number' && typeof v !== 'boolean') return false;
+          if (++n > 20000) return false;
+        }
+      }
+      if (!c.admin || !Array.isArray(c.admin.quick) || !Array.isArray(c.admin.tables)) return false;
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* ================= Durum ================= */
+  const S = { cfg: null, wb: null, pubJSON: '', published: null, baseRev: 0, remoteRev: 0, admin: false, user: null, tab: 'quick', sheet: null, sel: 'A1' };
+
+  function loadConfig() {
+    return new Promise((res, rej) => {
+      try { delete window.NETLY_CONFIG; } catch (e) { window.NETLY_CONFIG = undefined; }
+      const s = document.createElement('script'); s.src = 'config.js?t=' + Date.now();
+      s.onload = () => window.NETLY_CONFIG ? res(window.NETLY_CONFIG) : rej(new Error('Yapılandırma boş.'));
+      s.onerror = () => rej(new Error('Yapılandırma dosyası yüklenemedi.'));
+      document.head.append(s);
+    });
+  }
+  function exportCfg(cfg) {
+    const c = clone(cfg);
+    for (const i of c.ui.inputs) { const sh = c.workbook.sheets[MAAS]; if (sh) sh[i.cell] = i.default; }
+    return c;
+  }
+  function setCfg(cfg) {
+    S.cfg = cfg; S.wb = new Workbook(cfg.workbook.sheets);
+    if (!S.sheet || !S.wb.hasSheet(S.sheet)) S.sheet = Object.keys(cfg.workbook.sheets).find((n) => n !== MAAS) || MAAS;
+    restoreInputs();
+  }
+  function restoreInputs() {
+    const saved = store.get('netly.inputs') || {};
+    for (const i of S.cfg.ui.inputs) {
+      let v = saved[i.id];
+      if (i.type === 'select') { if (!i.options.some((o) => o === v)) v = i.default; }
+      else v = (typeof v === 'number' && isFinite(v)) ? v : i.default;
+      S.wb.setRaw(MAAS, i.cell, v === undefined ? 0 : v);
+    }
+  }
+  function saveInputs() {
+    const o = {}; for (const i of S.cfg.ui.inputs) o[i.id] = S.wb.getRaw(MAAS, i.cell); store.set('netly.inputs', o);
+  }
+  const isDirty = () => JSON.stringify(exportCfg(S.cfg)) !== S.pubJSON;
+  const saveDraft = debounce(() => { store.set('netly.draft', exportCfg(S.cfg)); refreshAdminBadges(); }, 350);
+  function touch() { S.wb.clear(); saveDraft(); refreshPreview(); refreshAdminBadges(); }
+
+  /* ================= Hesap sonuçları ================= */
+  const resVal = (k) => S.wb.get(MAAS, S.cfg.ui.result[k]);
+  const numOrNull = (v) => (typeof v === 'number' ? v : null);
+  function sheetForGroup() { const g = S.wb.get(MAAS, S.cfg.ui.groupCell); return S.cfg.ui.groupSheet[g] || null; }
+
+  function scan(sheet, lc, vc, r1, r2, mode) {
+    const out = [];
+    for (let r = r1; r <= r2; r++) {
+      const l = S.wb.get(sheet, lc + r), v = S.wb.get(sheet, vc + r);
+      if (typeof l !== 'string') continue;
+      const label = l.replace(/\s+/g, ' ').trim(); if (!label || label[0] === '-') continue;
+      if (mode === 'mesai') { if (typeof v !== 'number') continue; }
+      else if (typeof v !== 'number' && !isErr(v)) continue;
+      const tot = /toplam|net ücret/i.test(label);
+      if (mode === 'earn' && !tot && v === 0) continue;
+      out.push({ label, v, tot });
+    }
+    return out;
+  }
+
+  /* ================= Kullanıcı ekranı ================= */
+  let els = {};
+  function fieldEl(inp) {
+    const id = 'f-' + inp.id; let control;
+    if (inp.type === 'select') {
+      control = h('select', { id, 'aria-label': inp.label, onchange: (e) => { setInput(inp, inp.options[e.target.selectedIndex]); } },
+        inp.options.map((o) => h('option', { value: String(o), selected: o === S.wb.getRaw(MAAS, inp.cell) }, String(o))));
+      return h('label', { class: 'f' }, h('span', null, inp.label), h('div', { class: 'ctl' }, control));
+    }
+    const cur = S.wb.getRaw(MAAS, inp.cell);
+    control = h('input', { id, type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: '0', value: cur ? fmtNum(cur) : '', 'aria-label': inp.label,
+      oninput: (e) => { const t = e.target; t.value = t.value.replace(/[^\d.,\-]/g, ''); const n = parseNum(t.value); setInput(inp, isNaN(n) ? 0 : n); },
+      onblur: (e) => { const n = S.wb.getRaw(MAAS, inp.cell); e.target.value = n ? fmtNum(n) : ''; },
+      onfocus: (e) => { setTimeout(() => e.target.select && e.target.select(), 0); } });
+    return h('label', { class: 'f' }, h('span', null, inp.label), h('div', { class: 'ctl' + (inp.unit ? ' has-u' : '') }, control, inp.unit ? h('i', { class: 'u' }, inp.unit) : null));
+  }
+  function setInput(inp, v) { S.wb.setRaw(MAAS, inp.cell, v); saveInputs(); updateResults(); }
+
+  function renderUser() {
+    const c = S.cfg, ui = c.ui;
+    const inputs1 = ui.inputs.filter((i) => i.col === 1), inputs2 = ui.inputs.filter((i) => i.col !== 1);
+    els = {};
+    els.net = h('div', { class: 'big num' }); els.brut = h('b', { class: 'num' }); els.matrah = h('b', { class: 'num' });
+    els.dockNet = h('b', { class: 'num' }); els.det = h('div'); els.hero = h('div', { class: 'hero' }, h('small', null, 'Net ücret'), els.net);
+    els.dock = h('div', { class: 'dock', 'aria-hidden': 'true' }, h('div', { class: 'dock-in' }, h('div', null, h('small', null, 'Net ücret'), els.dockNet),
+      h('button', { class: 'btn sm', onclick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) }, 'Girdiler ↑')));
+    const detailsEl = h('details', { class: 'det', ontoggle: () => updateDetails() }, h('summary', null, 'Detaylı döküm'), els.det);
+    els.detailsEl = detailsEl;
+
+    const banner = (S.admin && S.cfg && isDirty()) ? h('div', { class: 'banner' }, h('b', null, 'Taslak önizleme'),
+      'Yayınlanmamış değişiklikleriniz bu ekrana uygulanıyor. Kullanıcılar yayındaki sürümü görür.',
+      h('button', { class: 'btn sm', onclick: () => { location.hash = '#admin'; } }, 'Yönetici paneli')) : null;
+
+    const page = h('div', null,
+      h('header', { class: 'top' }, h('div', { class: 'top-in' },
+        h('div', { class: 'brand' }, h('img', { src: 'icons/logo-mark.png', alt: 'Netly logosu', width: 40, height: 41 }),
+          h('div', null, h('b', null, ui.appName.toUpperCase()), h('span', null, ui.tagline))),
+        h('div', { class: 'sp' }),
+        S.admin ? h('button', { class: 'chip on', onclick: () => { location.hash = '#admin'; } }, '⚙ Yönetici') : null)),
+      h('main', { class: 'wrap' }, banner,
+        h('div', { class: 'grid' },
+          h('section', { class: 'card', 'aria-label': 'Girdiler' }, h('h2', null, 'Bilgilerinizi seçin'),
+            h('div', { class: 'fields' },
+              h('div', { class: 'stack' }, h('h3', null, 'Görev bilgileri'), inputs1.map(fieldEl)),
+              h('div', { class: 'stack' }, h('h3', null, 'Mesai ve ek bilgiler'), inputs2.map(fieldEl)))),
+          h('section', { class: 'card res stick', 'aria-label': 'Sonuç' },
+            els.hero,
+            h('div', { class: 'minis' }, h('div', { class: 'mini' }, h('small', null, 'Toplam brüt'), els.brut), h('div', { class: 'mini' }, h('small', null, 'Gelir matrahı'), els.matrah)),
+            h('div', { class: 'acts' },
+              h('button', { class: 'btn pri', onclick: shareResult }, 'Sonucu paylaş'),
+              h('button', { class: 'btn ghost', onclick: resetInputs }, 'Sıfırla')),
+            detailsEl,
+            h('p', { class: 'hint' }, ui.note)))),
+      h('footer', null, h('span', null, '© ' + ui.appName), h('span', null, '·'), h('button', { class: 'lnk', onclick: () => { location.hash = '#admin'; } }, 'Yönetici girişi')),
+      els.dock);
+    $root.replaceChildren(page);
+    updateResults();
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(([en]) => { els.dock.classList.toggle('show', !en.isIntersecting); }, { threshold: 0.1 });
+      io.observe(els.hero);
+    }
+  }
+
+  function updateResults() {
+    if (!els.net) return;
+    const net = resVal('net'), brut = resVal('brut'), mat = resVal('matrah');
+    const bad = isErr(net) || typeof net !== 'number';
+    els.net.className = 'big num' + (bad ? ' err' : '');
+    els.net.textContent = bad ? 'Hesaplanamadı' : money(net);
+    els.dockNet.textContent = bad ? '—' : money(net);
+    els.brut.textContent = money(numOrNull(brut)); els.matrah.textContent = money(numOrNull(mat));
+    if (bad && !els.errNote) { els.errNote = h('p', { class: 'hint', style: 'color:var(--red);padding:10px 20px;margin:0' }); els.hero.after(els.errNote); }
+    if (els.errNote) { els.errNote.textContent = bad ? 'Seçimlerinize uygun bir hesap bulunamadı. İş grubu / iş-uçuş / kıdem seçimlerini kontrol edin.' + (S.admin && isErr(net) ? ' (' + net.__err + ')' : '') : ''; els.errNote.style.display = bad ? '' : 'none'; }
+    updateDetails();
+  }
+  function updateDetails() {
+    if (!els.det || !els.detailsEl || !els.detailsEl.open) return;
+    const sh = sheetForGroup(); const box = [];
+    if (!sh || !S.wb.hasSheet(sh)) { els.det.replaceChildren(h('p', { class: 'hint' }, 'Bu seçim için döküm bulunamadı.')); return; }
+    const sec = (title, rows, neg) => rows.length ? h('div', { class: 'sec' }, h('h3', null, title),
+      rows.map((r) => h('div', { class: 'row' + (r.tot ? ' tot' : '') + (neg && !r.tot ? ' neg' : '') }, h('span', null, r.label), h('span', { class: 'num' }, isErr(r.v) ? '—' : money(r.v))))) : null;
+    box.push(sec('Kazançlar', scan(sh, 'B', 'E', 3, 30, 'earn')));
+    box.push(sec('Kesintiler', scan(sh, 'G', 'H', 3, 30, 'earn'), true));
+    box.push(sec('Matrahlar', scan(sh, 'J', 'K', 3, 28, 'base').filter((r) => !/^net ücret/i.test(r.label))));
+    box.push(sec('Mesai birim ücretleri', scan(sh, 'M', 'N', 3, 12, 'mesai')));
+    els.det.replaceChildren(...box.filter(Boolean));
+  }
+  function resetInputs() {
+    for (const i of S.cfg.ui.inputs) S.wb.setRaw(MAAS, i.cell, i.default); saveInputs(); renderUser(); toast('Girdiler sıfırlandı');
+  }
+  async function shareResult() {
+    const g = (id) => { const i = S.cfg.ui.inputs.find((x) => x.id === id); return i ? S.wb.getRaw(MAAS, i.cell) : ''; };
+    const text = `${S.cfg.ui.appName} · Maaş hesabı\nİş grubu: ${g('group')} · İş/Uçuş: ${g('grade')} · Kıdem: ${g('seniority')}\nToplam brüt: ${money(numOrNull(resVal('brut')))}\nNet ücret: ${money(numOrNull(resVal('net')))}`;
+    try { if (navigator.share) { await navigator.share({ title: S.cfg.ui.appName, text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(text); toast('Sonuç panoya kopyalandı'); } catch (e) { toast('Paylaşım bu cihazda desteklenmiyor'); }
+  }
+
+  /* ================= Yönetici: kimlik doğrulama (Firebase Auth + TOTP) ================= */
+  const BE = window.NetlyBackend;
+  const inputStyle = 'width:100%;height:48px;border-radius:12px;border:1.5px solid var(--line);background:var(--field);padding:0 14px;font-size:16px';
+  const pTxt = (t) => h('p', { style: 'color:var(--muted);margin:0 0 12px;font-size:14px' }, t);
+  const outBtn = () => h('button', { class: 'btn', onclick: () => doSignOut() }, 'Çıkış yap');
+  const adminGranted = () => !!(S.user && S.user.isAdmin);
+  function authErr(e) {
+    const c = (e && e.code) || '';
+    if (c === 'auth/too-many-requests') return 'Çok fazla deneme. Bir süre bekleyip tekrar deneyin.';
+    if (c === 'auth/network-request-failed') return 'Ağ hatası. Bağlantınızı kontrol edin.';
+    if (c === 'auth/invalid-verification-code' || c === 'auth/code-expired') return 'Doğrulama kodu hatalı veya süresi dolmuş.';
+    if (c === 'auth/requires-recent-login') return 'Güvenlik için çıkış yapıp yeniden giriş yapın.';
+    if (/invalid-credential|wrong-password|user-not-found|invalid-email|user-disabled/.test(c)) return 'E-posta veya şifre hatalı.';
+    return 'İşlem başarısız. Lütfen tekrar deneyin.';
+  }
+  function authCard(subtitle, ...kids) {
+    return h('div', { class: 'card login' },
+      h('div', { class: 'brand', style: 'margin-bottom:14px' }, h('img', { src: 'icons/logo-mark.png', alt: '', width: 40, height: 41 }), h('div', null, h('b', null, 'NETLY'), h('span', null, subtitle))), kids);
+  }
+  function loginCard() {
+    const em = h('input', { type: 'email', autocomplete: 'username', placeholder: 'E-posta', 'aria-label': 'E-posta', style: inputStyle });
+    const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Şifre', 'aria-label': 'Şifre', style: inputStyle + ';margin-top:10px' });
+    const msg = h('div', { class: 'msg err' });
+    const btn = h('button', { class: 'btn pri', onclick: () => go() }, 'Giriş');
+    const go = async () => {
+      msg.className = 'msg err'; msg.textContent = ''; btn.disabled = true;
+      try { await BE.signIn(em.value.trim(), pw.value); pw.value = ''; }
+      catch (e) { msg.textContent = authErr(e); } finally { btn.disabled = false; }
+    };
+    pw.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    setTimeout(() => em.focus(), 50);
+    return authCard('Yönetici girişi', em, pw, msg,
+      h('div', { style: 'display:flex;gap:8px;margin-top:14px;flex-wrap:wrap' }, btn, h('button', { class: 'btn', onclick: () => { location.hash = ''; } }, 'Vazgeç')),
+      h('button', { style: 'margin-top:10px;background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;padding:6px 0', onclick: async () => {
+        if (!em.value.trim()) { msg.className = 'msg err'; msg.textContent = 'Önce e-posta adresinizi yazın.'; return; }
+        await BE.resetPassword(em.value.trim()); msg.className = 'msg ok'; msg.textContent = 'Hesap varsa şifre sıfırlama e-postası gönderildi.';
+      } }, 'Şifremi unuttum'));
+  }
+  function authView() {
+    let view;
+    if (!BE.enabled) view = authCard('Yönetici', pTxt('Firebase yapılandırılmamış. firebase-config.js dosyasını doldurun (KURULUM.md).'), h('button', { class: 'btn', onclick: () => { location.hash = ''; } }, 'Geri'));
+    else if (!S.user) view = loginCard();
+    else if (!S.user.isAdmin) view = authCard('Yetki yok', pTxt('Bu hesap yönetici olarak tanımlı değil.'), outBtn());
+    else { renderAdmin(); return; }
+    $root.replaceChildren(view);
+  }
+  async function doSignOut() { try { await BE.signOut(); } catch (e) { /* yok say */ } location.hash = ''; }
+  let idleT;
+  function armIdle() { clearTimeout(idleT); if (!S.admin) return; idleT = setTimeout(async () => { await doSignOut(); toast('Oturum süresi doldu; yeniden giriş yapın'); }, BE.idleMinutes * 60000); }
+  ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, armIdle, { passive: true }));
+
+  let previewEl, badgeEl;
+  function refreshPreview() {
+    if (!previewEl) return;
+    const net = resVal('net');
+    previewEl.textContent = isErr(net) ? 'Net: hesaplanamadı (' + net.__err + ')' : 'Net: ' + money(numOrNull(net));
+  }
+  function refreshAdminBadges() {
+    if (!badgeEl) return;
+    const d = isDirty(); badgeEl.className = 'badge ' + (d ? 'dirty' : 'ok'); badgeEl.textContent = (d ? 'Taslak (yayınlanmadı)' : 'Yayındakiyle aynı') + ' · rev ' + S.remoteRev;
+  }
+
+  const TABS = [['quick', 'Hızlı ayarlar'], ['tables', 'Tablolar'], ['cells', 'Hücre / formül editörü'], ['inputs', 'Giriş alanları'], ['publish', 'Yayınla & geçmiş'], ['security', 'Hesap güvenliği']];
+  function renderAdmin() {
+    if (!adminGranted()) return authView();
+    previewEl = h('span', { class: 'badge num' }); badgeEl = h('span', { class: 'badge' });
+    const body = h('div', { class: 'panel' });
+    const draw = () => {
+      body.replaceChildren(S.tab === 'quick' ? quickPanel() : S.tab === 'tables' ? tablesPanel() : S.tab === 'cells' ? cellsPanel() : S.tab === 'inputs' ? inputsPanel() : S.tab === 'security' ? securityPanel() : publishPanel());
+      tabs.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', t.dataset.k === S.tab ? 'true' : 'false'));
+    };
+    const tabs = h('div', { class: 'tabs', role: 'tablist' }, TABS.map(([k, t]) => h('button', { class: 'tab', role: 'tab', 'data-k': k, onclick: () => { S.tab = k; draw(); } }, t)));
+    $root.replaceChildren(h('div', { class: 'adm' },
+      h('div', { class: 'adm-head' }, h('img', { src: 'icons/logo-mark.png', alt: '', width: 34, height: 35 }), h('h1', null, 'Netly Yönetici'), h('div', { class: 'sp' }), previewEl, badgeEl,
+        h('button', { class: 'btn sm pri', onclick: () => { location.hash = ''; } }, 'Hesaplayıcıyı aç'),
+        h('button', { class: 'btn sm', onclick: () => doSignOut() }, 'Çıkış')),
+      tabs, body));
+    draw(); refreshPreview(); refreshAdminBadges();
+  }
+
+  /* --- sayısal hücre alanı (hızlı ayarlar / tablolar) --- */
+  function numCell(sheet, cell, unit) {
+    const raw = S.wb.getRaw(sheet, cell);
+    const isF = typeof raw === 'string' && raw[0] === '=';
+    const inp = h('input', { class: 'mini-in', type: 'text', inputmode: 'decimal', value: isF ? raw : fmtNum(raw ?? 0), readOnly: isF, title: isF ? 'Bu hücre bir formül; Hücre editöründen düzenleyin.' : '',
+      style: 'width:100%;border-radius:10px;border:1.5px solid var(--line);background:var(--field);padding:0 ' + (unit ? '44px' : '12px') + ' 0 12px;text-align:right;font-weight:600' });
+    if (!isF) {
+      inp.addEventListener('input', () => { inp.value = inp.value.replace(/[^\d.,\-]/g, ''); const n = parseNum(inp.value); if (!isNaN(n)) { S.wb.setRaw(sheet, cell, n); touch(); } });
+      inp.addEventListener('blur', () => { const v = S.wb.getRaw(sheet, cell); inp.value = fmtNum(v ?? 0); });
+      inp.addEventListener('focus', () => setTimeout(() => inp.select(), 0));
+    }
+    return h('div', { class: 'ctl' + (unit ? ' has-u' : '') }, inp, unit ? h('i', { class: 'u' }, unit) : null);
+  }
+  function quickPanel() {
+    return h('div', { class: 'panel' },
+      h('div', { class: 'box card' }, h('h3', null, 'Nasıl çalışır?'), h('p', { class: 's', style: 'margin:0' }, 'Burada yaptığınız değişiklikler anında hesaplamaya uygulanır ve bu cihazda taslak olarak saklanır. Herkese açmak için “Yayınla & güvenlik” sekmesini kullanın.')),
+      S.cfg.admin.quick.map((g) => h('div', { class: 'box card' }, h('h3', null, g.title),
+        h('div', { class: 'kv' }, g.fields.map((f) => h('label', { class: 'f' }, h('span', { style: 'text-transform:none;letter-spacing:0;font-size:12.5px' }, f.label), numCell(f.sheet, f.cell, f.unit)))))));
+  }
+  function tablesPanel() {
+    return h('div', { class: 'panel' }, S.cfg.admin.tables.map((t) => h('details', { class: 'card det' },
+      h('summary', null, t.title), h('div', { class: 'box', style: 'padding-top:0' },
+        h('div', { class: 'kv' }, t.rows.map((r) => h('label', { class: 'f' }, h('span', { style: 'text-transform:none;letter-spacing:0;font-size:12.5px' }, r.label), numCell(t.sheet, r.cell, t.unit))))))));
+  }
+
+  /* --- hücre editörü --- */
+  function parseRawInput(txt) {
+    txt = txt.trim(); if (txt === '') return null; if (txt[0] === '=') return txt;
+    if (/^-?[\d.,\s]+$/.test(txt)) { const n = parseNum(txt); if (!isNaN(n)) return n; }
+    return txt;
+  }
+  function cellsPanel() {
+    const wb = S.wb; const names = Object.keys(wb.sheets);
+    const wrap = h('div', { class: 'panel' });
+    const msg = h('div', { class: 'msg' });
+    const nm = h('div', { class: 'nm' }, S.sel);
+    const bar = h('input', { type: 'text', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', 'aria-label': 'Formül çubuğu', placeholder: 'Değer veya =formül' });
+    const valBox = h('span', { class: 'badge' });
+    const sc = h('div', { class: 'sheet-scroll' });
+
+    function build() {
+      const d = wb.sheets[S.sheet] || {}; let maxR = 6, maxC = 4; const used = new Set();
+      for (const a in d) { const p = splitAddr(a); if (!p) continue; if (p.row > maxR) maxR = p.row; if (p.col > maxC) maxC = p.col; used.add(p.col); }
+      maxR = Math.min(maxR + 1, 45); maxC = Math.min(maxC, 26);
+      const thead = h('tr', null, h('th', { class: 'rh corner' }, ''), ...Array.from({ length: maxC }, (_, i) => h('th', { style: used.has(i + 1) ? '' : 'min-width:22px;padding:5px 2px' }, numToCol(i + 1))));
+      const rows = [];
+      for (let r = 1; r <= maxR; r++) {
+        const tds = [h('th', { class: 'rh' }, r)];
+        for (let c = 1; c <= maxC; c++) { const a = numToCol(c) + r; tds.push(h('td', { 'data-a': a, onclick: () => select(a) })); }
+        rows.push(h('tr', null, tds));
+      }
+      sc.replaceChildren(h('table', { class: 'sheet' }, h('thead', null, thead), h('tbody', null, rows)));
+      refresh(); select(S.sel, true);
+    }
+    function refresh() {
+      sc.querySelectorAll('td[data-a]').forEach((td) => {
+        const a = td.dataset.a, raw = wb.getRaw(S.sheet, a), v = wb.get(S.sheet, a);
+        const isF = typeof raw === 'string' && raw[0] === '=';
+        td.className = (isF ? 'f ' : '') + (isErr(v) ? 'e ' : '') + (typeof v === 'number' ? 'n ' : '') + (a === S.sel ? 'sel' : '');
+        td.textContent = raw === undefined ? '' : formatValue(v); td.title = isF ? raw : '';
+      });
+    }
+    function select(a, keep) {
+      S.sel = a; nm.textContent = a; msg.textContent = ''; msg.className = 'msg';
+      const raw = wb.getRaw(S.sheet, a); bar.value = raw === undefined ? '' : String(raw);
+      sc.querySelectorAll('td.sel').forEach((t) => t.classList.remove('sel'));
+      const td = sc.querySelector('td[data-a="' + a + '"]'); if (td) { td.classList.add('sel'); if (!keep) td.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+      showVal();
+    }
+    function showVal() { const v = wb.get(S.sheet, S.sel); valBox.textContent = 'Sonuç: ' + (v === null ? '(boş)' : formatValue(v)); }
+    function apply() {
+      const raw = parseRawInput(bar.value);
+      const err = typeof raw === 'string' ? validate(raw) : null;
+      if (err) { msg.className = 'msg err'; msg.textContent = 'Formül hatası: ' + err; return; }
+      wb.setRaw(S.sheet, S.sel, raw); touch(); refresh(); showVal();
+      msg.className = 'msg ok'; msg.textContent = raw === null ? 'Hücre temizlendi.' : 'Uygulandı.';
+    }
+    bar.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });
+    sc.addEventListener('keydown', () => { });
+
+    const picker = h('div', { class: 'sheetpick' }, names.map((n) => h('button', { class: 'chip' + (n === S.sheet ? ' on' : ''), onclick: () => { S.sheet = n; S.sel = 'A1'; wrap.replaceWith(cellsPanel()); } }, n === MAAS ? 'MAAŞ (giriş/sonuç)' : 'Sayfa ' + n)));
+    wrap.append(
+      h('div', { class: 'box card' }, h('h3', null, 'Excel’deki gibi düzenleyin'),
+        h('p', { class: 's' }, 'Bir hücreye dokunun, üstteki çubukta değerini ya da formülünü değiştirip Uygula’ya basın. Mavi tonlu hücreler formüldür. Sayfalar arası başvuru: ', h('code', null, "'10.3'!K7"), ' · ', h('code', null, 'TDP!E29'), '.'),
+        picker),
+      h('div', { class: 'box card' },
+        h('div', { class: 'fbar' }, nm, bar, h('button', { class: 'btn pri sm', onclick: apply }, 'Uygula'), h('button', { class: 'btn sm', onclick: () => { bar.value = ''; apply(); } }, 'Temizle')),
+        h('div', { style: 'display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap' }, valBox, msg),
+        h('div', { style: 'margin-top:10px' }, sc),
+        h('div', { class: 'legend' }, h('span', null, h('i', { style: 'background:color-mix(in srgb,var(--navy) 12%,transparent)' }), 'Formül'), h('span', null, h('i', { style: 'background:var(--red-soft)' }), 'Hata değeri kırmızı yazılır'),
+          h('span', null, 'Desteklenen: IF, IFS, AND, OR, NOT, SUM, MIN, MAX, ROUND, ABS, INT, AVERAGE, IFERROR, VLOOKUP'))));
+    setTimeout(build, 0);
+    return wrap;
+  }
+
+  /* --- giriş alanları --- */
+  function inputsPanel() {
+    const ui = S.cfg.ui;
+    const txt = (val, on, wide) => h('input', { type: 'text', value: val, onchange: (e) => on(e.target.value), style: 'width:100%;height:42px;border-radius:10px;border:1.5px solid var(--line);background:var(--field);padding:0 12px;' + (wide ? '' : '') });
+    const parseOpt = (s) => s.split(',').map((x) => x.trim()).filter((x) => x !== '').map((x) => (/^-?\d+(\.\d+)?$/.test(x) ? Number(x) : x));
+    const gs = Object.entries(ui.groupSheet).map(([k, v]) => k + '=' + v).join('\n');
+    const gsArea = h('textarea', { class: 'ta', onchange: (e) => {
+      const m = {}; e.target.value.split('\n').forEach((l) => { const i = l.indexOf('='); if (i > 0) m[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
+      ui.groupSheet = m; touch(); toast('Eşleşme güncellendi');
+    } }, gs);
+    return h('div', { class: 'panel' },
+      h('div', { class: 'box card' }, h('h3', null, 'Giriş alanları'), h('p', { class: 's' }, 'Etiketleri, açılır liste seçeneklerini (virgülle ayırın), varsayılan değeri ve birimi buradan değiştirin. Alanın bağlı olduğu hücre sabittir (MAAŞ sayfası).'),
+        h('div', { class: 'panel' }, ui.inputs.map((i) => h('div', { class: 'card', style: 'padding:12px 14px' },
+          h('div', { style: 'display:flex;gap:8px;align-items:center;margin-bottom:8px' }, h('b', null, i.label), h('span', { class: 'badge' }, MAAS + '!' + i.cell), h('span', { class: 'badge' }, i.type === 'select' ? 'liste' : 'sayı')),
+          h('div', { class: 'kv two' },
+            h('label', null, h('span', { class: 'small-l' }, 'Etiket'), txt(i.label, (v) => { i.label = v || i.label; touch(); })),
+            i.type === 'select' ? h('label', null, h('span', { class: 'small-l' }, 'Seçenekler (virgülle)'), txt(i.options.join(', '), (v) => { const o = parseOpt(v); if (o.length) { i.options = o; if (!o.includes(i.default)) i.default = o[0]; if (!o.includes(S.wb.getRaw(MAAS, i.cell))) S.wb.setRaw(MAAS, i.cell, i.default); touch(); } }))
+              : h('label', null, h('span', { class: 'small-l' }, 'Birim'), txt(i.unit || '', (v) => { i.unit = v; touch(); })),
+            h('label', null, h('span', { class: 'small-l' }, 'Varsayılan'), txt(String(i.default), (v) => { const o = i.type === 'select' ? i.options.find((x) => String(x) === v.trim()) : parseNum(v); if (o !== undefined && !(typeof o === 'number' && isNaN(o))) { i.default = o; touch(); } else toast('Geçersiz varsayılan'); }))))))),
+      h('div', { class: 'box card' }, h('h3', null, 'İş grubu → hesap sayfası'), h('p', { class: 's' }, 'Detaylı dökümde hangi sayfanın gösterileceğini belirler (her satıra GRUP=SAYFA). Asıl hesap yönlendirmesi MAAŞ sayfasındaki sonuç formüllerindedir (G17, C19, G19).'), gsArea),
+      h('div', { class: 'box card' }, h('h3', null, 'Uygulama metinleri'),
+        h('div', { class: 'kv two' }, h('label', null, h('span', { class: 'small-l' }, 'Uygulama adı'), txt(ui.appName, (v) => { ui.appName = v || ui.appName; touch(); })),
+          h('label', null, h('span', { class: 'small-l' }, 'Alt başlık'), txt(ui.tagline, (v) => { ui.tagline = v; touch(); }))),
+        h('label', { style: 'display:block;margin-top:10px' }, h('span', { class: 'small-l' }, 'Sonuç altı uyarı notu'), txt(ui.note, (v) => { ui.note = v; touch(); }))));
+  }
+
+  /* --- yayınla & güvenlik --- */
+  const fmtDate = (ms) => ms ? new Date(ms).toLocaleString('tr-TR') : '—';
+  function downloadText(name, text, type) {
+    const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); a.remove();
+  }
+  function publishPanel() {
+    const msg = h('div', { class: 'msg' });
+    const note = h('input', { type: 'text', maxlength: '200', placeholder: 'Değişiklik notu (isteğe bağlı) — ör. “Aralık zammı”', 'aria-label': 'Değişiklik notu', style: inputStyle.replace('48px', '44px') });
+    const pub = h('button', { class: 'btn red', onclick: async () => {
+      const out = exportCfg(S.cfg);
+      if (!validateConfig(out)) { msg.className = 'msg err'; msg.textContent = 'Yapılandırma geçersiz; yayınlanamaz.'; return; }
+      if (S.remoteRev > 0 && !isDirty()) { toast('Yayınlanacak değişiklik yok'); return; }
+      if (S.baseRev !== S.remoteRev && !confirm('Siz düzenlerken yayında daha yeni bir sürüm (rev ' + S.remoteRev + ') oluşmuş. Üzerine yazılsın mı?')) return;
+      if (!confirm('Değişiklikler HERKESE anında yayınlanacak. Devam edilsin mi?')) return;
+      pub.disabled = true; msg.className = 'msg'; msg.textContent = 'Yayınlanıyor…';
+      try {
+        const rev = await BE.publish(out, S.remoteRev, note.value.trim());
+        S.published = clone(out); S.pubJSON = JSON.stringify(exportCfg(out)); S.baseRev = rev; S.remoteRev = rev; store.del('netly.draft');
+        msg.className = 'msg ok'; msg.textContent = 'Yayınlandı (rev ' + rev + '). Açık olan tüm cihazlar anında güncellenir.'; refreshAdminBadges(); loadHist();
+      } catch (e) {
+        msg.className = 'msg err';
+        msg.textContent = (e && e.code === 'permission-denied') ? 'Yetki reddedildi: oturumunuz eski olabilir (çıkış yapıp 2. adımla tekrar girin) ya da aynı anda başka bir yayın yapılmış olabilir.' : 'Yayınlanamadı: ' + ((e && e.message) || e);
+      } finally { pub.disabled = false; }
+    } }, S.remoteRev > 0 ? 'Herkese yayınla (anında)' : 'İlk yayını yap');
+    const histBox = h('div', { class: 'tbl' });
+    function loadHist() {
+      histBox.replaceChildren(h('p', { class: 's' }, 'Yükleniyor…'));
+      BE.listHistory(20).then((list) => {
+        if (!list.length) { histBox.replaceChildren(h('p', { class: 's' }, 'Henüz yayın geçmişi yok.')); return; }
+        histBox.replaceChildren(...list.map((x) => h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
+          h('span', null, h('b', null, 'rev ' + x.rev), ' · ' + fmtDate(x.at) + (x.note ? ' · ' + x.note : '')),
+          h('button', { class: 'btn sm', onclick: () => {
+            try { const c = JSON.parse(x.payload); if (!validateConfig(c)) throw new Error('geçersiz'); setCfg(c); touch(); S.tab = 'publish'; renderAdmin(); toast('rev ' + x.rev + ' taslağa yüklendi; yayınlamak için “Herkese yayınla”'); }
+            catch (e) { toast('Bu sürüm yüklenemedi'); }
+          } }, 'Taslağa yükle'))));
+      }).catch(() => histBox.replaceChildren(h('p', { class: 'msg err' }, 'Geçmiş okunamadı (yetki veya ağ).')));
+    }
+    const file = h('input', { type: 'file', accept: '.json', class: 'sr', id: 'imp', onchange: async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try { if (f.size > 900000) throw new Error('dosya çok büyük'); const c = JSON.parse(await f.text()); if (!validateConfig(c)) throw new Error('geçersiz yapılandırma'); setCfg(c); touch(); S.tab = 'publish'; renderAdmin(); toast('Yedek taslağa yüklendi'); }
+      catch (err) { msg.className = 'msg err'; msg.textContent = 'İçe aktarılamadı: ' + err.message; }
+    } });
+    setTimeout(loadHist, 0);
+    return h('div', { class: 'panel' },
+      h('div', { class: 'box card' }, h('h3', null, 'Herkese yayınla'),
+        h('p', { class: 's' }, 'Yaptığınız değişiklikler şimdilik yalnızca bu cihazda taslaktır. Yayınlayınca uygulamayı açık tutan herkes anında güncellenir. Her yayın, geri alınabilir bir sürüm olarak kaydedilir.'),
+        note, h('div', { style: 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap' }, pub), msg),
+      h('div', { class: 'box card' }, h('h3', null, 'Sürüm geçmişi'), h('p', { class: 's' }, 'Son 20 yayın. “Taslağa yükle” eski sürümü düzenleme alanına getirir; yayınlayana kadar kimseyi etkilemez.'), histBox),
+      h('div', { class: 'box card' }, h('h3', null, 'Yedek'),
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+          h('button', { class: 'btn', onclick: () => downloadText('netly-yedek.json', JSON.stringify(exportCfg(S.cfg), null, 1), 'application/json') }, 'Yedeği indir (JSON)'),
+          h('label', { class: 'btn', for: 'imp' }, 'Yedek yükle'), file,
+          h('button', { class: 'btn', onclick: () => { if (confirm('Taslak silinsin ve yayındaki sürüme dönülsün mü?')) { store.del('netly.draft'); adoptPublished(S.published, S.baseRev); renderAdmin(); toast('Yayındaki sürüme dönüldü'); } } }, 'Taslağı at'))));
+  }
+  function securityPanel() {
+    const u = S.user || {}; const msg = h('div', { class: 'msg' });
+    return h('div', { class: 'panel' },
+      h('div', { class: 'box card' }, h('h3', null, 'Hesabınız'), h('p', { class: 's' }, u.email || ''),
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+          h('button', { class: 'btn', onclick: async () => { await BE.resetPassword(u.email); msg.className = 'msg ok'; msg.textContent = 'Şifre değiştirme e-postası gönderildi.'; } }, 'Şifre değiştirme e-postası gönder'), outBtn()), msg),
+      h('div', { class: 'box card' }, h('h3', null, 'Güvenlik özeti'),
+        h('ul', { class: 'steps' },
+          h('li', null, 'Yazma yetkisi yalnızca sunucu kurallarında tanımlı yöneticiye aittir; arayüzü değiştirmek yetki vermez.'),
+          h('li', null, 'Yönetici oturumu ' + BE.idleMinutes + ' dakika işlemsizlikte kapanır ve sekme kapanınca sona erer.'),
+          h('li', null, 'Her yayın değiştirilemez bir sürüm olarak saklanır (kim/ne zaman/not).'),
+          h('li', null, 'Formüller güvenli ayrıştırıcıyla çalışır; yapılandırma yüklenirken biçim ve boyut denetimi yapılır.'))));
+  }
+
+  /* ================= Başlangıç ve canlı güncelleme ================= */
+  function route() {
+    if (!S.cfg) return;
+    if (location.hash === '#admin') { if (adminGranted()) renderAdmin(); else authView(); }
+    else renderUser();
+  }
+  function adoptPublished(cfg, rev) { S.published = cfg; S.pubJSON = JSON.stringify(exportCfg(cfg)); S.baseRev = rev; setCfg(clone(cfg)); }
+
+  function onRemote(cfg, meta) {
+    if (!cfg) { S.remoteRev = 0; refreshAdminBadges(); return; }
+    if (!validateConfig(cfg)) { console.warn('Geçersiz yapılandırma yok sayıldı'); return; }
+    if (meta.rev < S.remoteRev) return; // eski önbellek kaydı
+    const prev = S.remoteRev; S.remoteRev = meta.rev;
+    store.set('netly.lastgood', { rev: meta.rev, cfg });
+    if (S.admin && isDirty()) { refreshAdminBadges(); if (meta.rev !== prev) toast('Yayında yeni bir sürüm var (rev ' + meta.rev + ')'); return; }
+    const same = S.pubJSON === JSON.stringify(exportCfg(cfg));
+    const oldSig = JSON.stringify(S.cfg.ui);
+    adoptPublished(cfg, meta.rev);
+    if (same) { refreshAdminBadges(); return; }
+    if (S.admin) store.del('netly.draft');
+    const onAdmin = location.hash === '#admin' && adminGranted();
+    if (onAdmin) renderAdmin();
+    else if (oldSig !== JSON.stringify(S.cfg.ui)) renderUser();
+    else updateResults();
+    toast('Değerler güncellendi');
+  }
+
+  function onAuthChange(u) {
+    S.user = u;
+    const was = S.admin; S.admin = adminGranted();
+    if (S.admin && !was) {
+      const d = store.get('netly.draft');
+      if (d && validateConfig(d)) setCfg(d); else adoptPublished(S.published, S.baseRev);
+      armIdle();
+    }
+    if (!S.admin && was) { adoptPublished(S.published, S.baseRev); clearTimeout(idleT); }
+    route();
+  }
+
+  async function boot() {
+    let bundled = null;
+    try { bundled = await loadConfig(); } catch (e) { /* yedek yok */ }
+    const last = store.get('netly.lastgood');
+    const start = (last && validateConfig(last.cfg)) ? last : (bundled && validateConfig(bundled) ? { cfg: bundled, rev: 0 } : null);
+    if (!start) {
+      $root.replaceChildren(h('div', { class: 'boot' }, h('p', null, 'Uygulama yüklenemedi.'), h('button', { class: 'btn pri', onclick: () => location.reload() }, 'Yeniden dene')));
+      return;
+    }
+    S.remoteRev = start.rev;
+    adoptPublished(start.cfg, start.rev);
+    window.addEventListener('hashchange', route);
+    route();
+    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { });
+    if (BE && BE.enabled) {
+      BE.subscribeConfig(onRemote, (e) => console.warn('Canlı güncelleme hatası', e && e.code)).catch((e) => console.warn('Firebase başlatılamadı', e && e.message));
+      BE.onAuth(onAuthChange).catch(() => { });
+    }
+  }
+  boot();
+})();
