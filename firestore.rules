@@ -1,0 +1,55 @@
+rules_version = '2';
+// Netly — Firestore güvenlik kuralları (ücretsiz Spark planıyla uyumlu; ek doğrulama/faturalandırma gerektirmez)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    // Yönetici = şifreyle giriş yapmış ve admins/{uid} kaydı olan kullanıcı.
+    // (admins kaydı yalnızca Firebase Console'dan eklenir; istemciden yazılamaz.)
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Yazılan belgenin biçimi ve boyutu sınırlı; damga ve yazar sunucu tarafından doğrulanır.
+    function validConfig(d) {
+      return d.keys().hasOnly(['schema', 'rev', 'payload', 'updatedAt', 'updatedBy', 'note'])
+        && d.schema == 1
+        && d.rev is int && d.rev >= 1
+        && d.payload is string && d.payload.size() > 100 && d.payload.size() < 600000
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid
+        && (!('note' in d) || (d.note is string && d.note.size() <= 200));
+    }
+
+    // Canlı yapılandırma: herkes TEK belgeyi okuyabilir (listeleme yok); yalnızca yönetici yazar.
+    match /config/current {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isAdmin() && validConfig(request.resource.data) && request.resource.data.rev == 1;
+      allow update: if isAdmin() && validConfig(request.resource.data)
+                    && request.resource.data.rev == resource.data.rev + 1;   // eşzamanlı üzerine yazmayı engeller
+      allow delete: if false;
+    }
+
+    // Sürüm geçmişi: eklenebilir; yalnızca yönetici silebilir (YAYINDAKİ sürüm silinemez); içeriği değiştirilemez.
+    match /configHistory/{rev} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && validConfig(request.resource.data) && rev == string(request.resource.data.rev);
+      allow update: if false;
+      allow delete: if isAdmin()
+                    && string(get(/databases/$(database)/documents/config/current).data.rev) != rev;
+    }
+
+    // Yönetici listesi: istemciden yazılamaz (yalnızca Firebase Console'dan eklenir); kişi yalnızca kendi kaydını okur.
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // Geri kalan her şey kapalı.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

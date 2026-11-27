@@ -1,5 +1,5 @@
 /* Netly service worker: önce ağ (güncel config.js), çevrimdışıysa önbellek. */
-const CACHE = 'netly-v2';
+const CACHE = 'netly-v3';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'engine.js', 'config.js', 'backend.js', 'firebase-config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo-mark.png', 'icons/favicon.png', 'icons/apple-touch-icon.png'];
 

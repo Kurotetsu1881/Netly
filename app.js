@@ -30,7 +30,7 @@
     del(k) { try { sessionStorage.removeItem(k); } catch (e) { /* yok say */ } }
   };
   const clone = (o) => JSON.parse(JSON.stringify(o));
-  const TRY = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const TRY = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 0, maximumFractionDigits: 0 });
   const money = (v) => (typeof v === 'number' && isFinite(v)) ? TRY.format(v) : '—';
   const fmtNum = (n) => (typeof n === 'number') ? n.toLocaleString('tr-TR', { maximumFractionDigits: 6 }) : String(n ?? '');
   function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
@@ -49,6 +49,27 @@
     else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
     const n = Number(s); return isNaN(n) ? NaN : n;
   }
+  /* Eski yayınlanmış yapılandırmaları yeni sürüme otomatik yükseltir (yayın yapmadan herkeste geçerli olur). */
+  const GROUP_HEALTH = { 'TDP': 'E19', '10.0': 'E19', '10.3': 'E21' };
+  function buildQuick(sheets, old) {
+    const names = ['TDP', '10.0', '10.3'].filter((n) => sheets[n]);
+    const zam = (old || []).find((g) => g.title === 'Zam') || { title: 'Zam', fields: [{ label: '6 aylık enflasyon farkı (%) — tüm sayfaları etkiler', sheet: '10.3', cell: 'C35', unit: '%' }] };
+    const common = [];
+    [[14, 15], [15, 20], [16, 27], [17, 35]].forEach(([r, rate]) => common.push({ label: 'Gelir vergisi %' + rate + ' dilimi üst sınırı', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'M' + r })) }));
+    common.push({ label: 'Brüt asgari ücret', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'M18' })) });
+    common.push({ label: 'SGK tavan ücreti', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'M19' })) });
+    common.push({ label: 'Gelir vergisi indirimi', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'K11' })) });
+    return [zam,
+      { title: 'Yasal sabitler ve limitler (tüm gruplar için ortak — tek kalemde güncellenir)', fields: common },
+      { title: 'Grup bazlı: İşveren özel sağlık sigortası', fields: names.map((n) => ({ label: n + ' grubu', sheet: n, cell: GROUP_HEALTH[n], unit: '₺' })) }];
+  }
+  function migrateConfig(c) {
+    if (!c || !c.ui || !c.admin || !c.workbook) return c;
+    if (!c.ui.projection) c.ui.projection = { months: 6, bonusMonths: [3, 6], cumulCell: 'G11', carryCell: 'G13', bonusCell: 'C13', bonusOn: 'VAR', bonusOff: 'YOK', carryOut: 'K16' };
+    if ((c.admin.quickVersion | 0) < 2) { c.admin.quick = buildQuick(c.workbook.sheets || {}, c.admin.quick); c.admin.quickVersion = 2; }
+    return c;
+  }
+
   /* Uzaktan gelen / içe aktarılan yapılandırmayı güvenle doğrula (biçim, boyut, tehlikeli anahtarlar). */
   const BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
   function validateConfig(c) {
@@ -99,7 +120,7 @@
     return c;
   }
   function setCfg(cfg) {
-    S.cfg = cfg; S.wb = new Workbook(cfg.workbook.sheets);
+    cfg = migrateConfig(cfg); S.cfg = cfg; S.wb = new Workbook(cfg.workbook.sheets);
     if (!S.sheet || !S.wb.hasSheet(S.sheet)) S.sheet = Object.keys(cfg.workbook.sheets).find((n) => n !== MAAS) || MAAS;
     restoreInputs();
   }
@@ -167,6 +188,7 @@
       h('button', { class: 'btn sm', onclick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) }, 'Girdiler ↑')));
     const detailsEl = h('details', { class: 'det', ontoggle: () => updateDetails() }, h('summary', null, 'Detaylı döküm'), els.det);
     els.detailsEl = detailsEl;
+    els.proj = h('div'); els.projEl = h('details', { class: 'det', ontoggle: () => updateProjection() }, h('summary', null, '6 aylık dönem hesabı'), els.proj);
 
     const banner = (S.admin && S.cfg && isDirty()) ? h('div', { class: 'banner' }, h('b', null, 'Taslak önizleme'),
       'Yayınlanmamış değişiklikleriniz bu ekrana uygulanıyor. Kullanıcılar yayındaki sürümü görür.',
@@ -190,7 +212,7 @@
             h('div', { class: 'acts' },
               h('button', { class: 'btn pri', onclick: shareResult }, 'Sonucu paylaş'),
               h('button', { class: 'btn ghost', onclick: resetInputs }, 'Sıfırla')),
-            detailsEl,
+            detailsEl, els.projEl,
             h('p', { class: 'hint' }, ui.note)))),
       h('footer', null, h('span', null, '© ' + ui.appName), h('span', null, '·'), h('button', { class: 'lnk', onclick: () => { location.hash = '#admin'; } }, 'Yönetici girişi')),
       els.dock);
@@ -212,19 +234,80 @@
     els.brut.textContent = money(numOrNull(brut)); els.matrah.textContent = money(numOrNull(mat));
     if (bad && !els.errNote) { els.errNote = h('p', { class: 'hint', style: 'color:var(--red);padding:10px 20px;margin:0' }); els.hero.after(els.errNote); }
     if (els.errNote) { els.errNote.textContent = bad ? 'Seçimlerinize uygun bir hesap bulunamadı. İş grubu / iş-uçuş / kıdem seçimlerini kontrol edin.' + (S.admin && isErr(net) ? ' (' + net.__err + ')' : '') : ''; els.errNote.style.display = bad ? '' : 'none'; }
-    updateDetails();
+    updateDetails(); updateProjection();
+  }
+  const fmtRow = (r) => isErr(r.v) ? '—' : (/gün/i.test(r.label) ? String(r.v) : money(r.v));
+  function secEl(title, rows, neg) {
+    return rows.length ? h('div', { class: 'sec' }, title ? h('h3', null, title) : null,
+      rows.map((r) => h('div', { class: 'row' + (r.tot ? ' tot' : '') + (neg && !r.tot ? ' neg' : '') }, h('span', null, r.label), h('span', { class: 'num' }, fmtRow(r))))) : null;
   }
   function updateDetails() {
     if (!els.det || !els.detailsEl || !els.detailsEl.open) return;
     const sh = sheetForGroup(); const box = [];
     if (!sh || !S.wb.hasSheet(sh)) { els.det.replaceChildren(h('p', { class: 'hint' }, 'Bu seçim için döküm bulunamadı.')); return; }
-    const sec = (title, rows, neg) => rows.length ? h('div', { class: 'sec' }, h('h3', null, title),
-      rows.map((r) => h('div', { class: 'row' + (r.tot ? ' tot' : '') + (neg && !r.tot ? ' neg' : '') }, h('span', null, r.label), h('span', { class: 'num' }, isErr(r.v) ? '—' : money(r.v))))) : null;
+    const sec = (title, rows, neg) => secEl(title, rows, neg);
     box.push(sec('Kazançlar', scan(sh, 'B', 'E', 3, 30, 'earn')));
     box.push(sec('Kesintiler', scan(sh, 'G', 'H', 3, 30, 'earn'), true));
     box.push(sec('Matrahlar', scan(sh, 'J', 'K', 3, 28, 'base').filter((r) => !/^net ücret/i.test(r.label))));
-    box.push(sec('Mesai birim ücretleri', scan(sh, 'M', 'N', 3, 12, 'mesai')));
     els.det.replaceChildren(...box.filter(Boolean));
+  }
+
+  /* ---- 6 aylık dönem: her ay bir önceki ayın kümüle vergi matrahı ve SGK devri ile devam eder ---- */
+  const openMonths = new Set();
+  function bracketRate(sh, mat) {
+    const L = ['M14', 'M15', 'M16', 'M17'].map((a) => S.wb.get(sh, a));
+    if (L.some((x) => typeof x !== 'number')) return null;
+    return mat <= L[0] ? 15 : mat < L[1] ? 20 : mat < L[2] ? 27 : mat < L[3] ? 35 : 40;
+  }
+  function computeProjection() {
+    const P = S.cfg.ui.projection, sh = sheetForGroup(), wb = S.wb;
+    if (!P || !sh || !wb.hasSheet(sh)) return null;
+    const orig = { cum: wb.getRaw(MAAS, P.cumulCell), carry: wb.getRaw(MAAS, P.carryCell), bonus: wb.getRaw(MAAS, P.bonusCell) };
+    let cum = typeof orig.cum === 'number' ? orig.cum : 0, carry = typeof orig.carry === 'number' ? orig.carry : 0;
+    const out = { start: { cum, carry }, months: [], error: null };
+    try {
+      for (let m = 1; m <= P.months; m++) {
+        const bonus = P.bonusMonths.includes(m);
+        wb.setRaw(MAAS, P.cumulCell, cum); wb.setRaw(MAAS, P.carryCell, carry); wb.setRaw(MAAS, P.bonusCell, bonus ? P.bonusOn : P.bonusOff);
+        const net = resVal('net'), brut = resVal('brut'), mat = resVal('matrah');
+        if (typeof net !== 'number' || typeof brut !== 'number' || typeof mat !== 'number') { out.error = m; break; }
+        const nc = wb.get(sh, P.carryOut);
+        out.months.push({ m, bonus, net, brut, mat, rate: bracketRate(sh, mat), carryOut: typeof nc === 'number' ? nc : 0,
+          earn: scan(sh, 'B', 'E', 3, 30, 'earn'), ded: scan(sh, 'G', 'H', 3, 30, 'earn') });
+        cum = mat; carry = typeof nc === 'number' ? nc : 0;
+      }
+    } finally {
+      wb.setRaw(MAAS, P.cumulCell, orig.cum); wb.setRaw(MAAS, P.carryCell, orig.carry); wb.setRaw(MAAS, P.bonusCell, orig.bonus); wb.clear();
+    }
+    return out;
+  }
+  function updateProjection() {
+    if (!els.proj || !els.projEl || !els.projEl.open) return;
+    const d = computeProjection();
+    if (!d) { els.proj.replaceChildren(h('p', { class: 'hint' }, 'Bu seçim için dönem hesabı yapılamıyor.')); return; }
+    const P = S.cfg.ui.projection;
+    const kids = [h('p', { class: 'hint', style: 'padding:0 18px 8px' },
+      'Başlangıç: Kümüle Gelir ' + money(d.start.cum) + ' · Vergi Devri ' + money(d.start.carry) + ' (yukarıdaki alanlardan). Her ay bir önceki ayın kümüle vergi matrahından devam eder; ' +
+      P.bonusMonths.join('. ve ') + '. aylar ikramiyeli hesaplanır. Mesai, izin ve diğer girişler her ay aynı kabul edilir.')];
+    const head = h('div', { class: 'prow head' }, h('span', null, 'Ay'), h('span', null, 'Brüt'), h('span', null, 'Net'));
+    const list = h('div', { class: 'plist' }, head);
+    let tb = 0, tn = 0;
+    for (const x of d.months) {
+      tb += x.brut; tn += x.net;
+      const body = h('div', { class: 'sec' },
+        secEl('Kazançlar', x.earn), secEl('Kesintiler', x.ded, true),
+        secEl('Dönem sonu', [{ label: 'Kümüle vergi matrahı', v: x.mat }, { label: 'Sonraki aya SGK devri', v: x.carryOut }].filter((r) => r.v > 0 || /Kümüle/.test(r.label))),
+        x.rate ? h('div', { class: 'row' }, h('span', null, 'Vergi dilimi'), h('span', { class: 'num' }, '%' + x.rate)) : null);
+      list.append(h('details', { class: 'mo', open: openMonths.has(x.m), ontoggle: (e) => { if (e.target.open) openMonths.add(x.m); else openMonths.delete(x.m); } },
+        h('summary', { class: 'prow' }, h('span', null, x.m + '. Ay', x.bonus ? h('i', { class: 'tag' }, 'ikramiyeli') : null), h('span', { class: 'num' }, money(x.brut)), h('b', { class: 'num' }, money(x.net))), body));
+    }
+    if (d.months.length) {
+      list.append(h('div', { class: 'prow tot' }, h('span', null, 'Toplam'), h('span', { class: 'num' }, money(tb)), h('b', { class: 'num' }, money(tn))));
+      list.append(h('div', { class: 'prow avg' }, h('span', null, 'Aylık ortalama'), h('span', { class: 'num' }, money(tb / d.months.length)), h('b', { class: 'num' }, money(tn / d.months.length))));
+    }
+    kids.push(list);
+    if (d.error) kids.push(h('p', { class: 'hint', style: 'color:var(--red)' }, d.error + '. ayda hesaplanamadı; seçimlerinizi kontrol edin.'));
+    els.proj.replaceChildren(...kids);
   }
   function resetInputs() {
     for (const i of S.cfg.ui.inputs) S.wb.setRaw(MAAS, i.cell, i.default); saveInputs(); renderUser(); toast('Girdiler sıfırlandı');
@@ -316,29 +399,34 @@
     draw(); refreshPreview(); refreshAdminBadges();
   }
 
-  /* --- sayısal hücre alanı (hızlı ayarlar / tablolar) --- */
-  function numCell(sheet, cell, unit) {
-    const raw = S.wb.getRaw(sheet, cell);
-    const isF = typeof raw === 'string' && raw[0] === '=';
-    const inp = h('input', { class: 'mini-in', type: 'text', inputmode: 'decimal', value: isF ? raw : fmtNum(raw ?? 0), readOnly: isF, title: isF ? 'Bu hücre bir formül; Hücre editöründen düzenleyin.' : '',
+  /* --- sayısal hücre alanı (hızlı ayarlar / tablolar); birden çok hedef hücreyi birlikte günceller --- */
+  function numCell(targets, unit) {
+    const vals = () => targets.map((t) => S.wb.getRaw(t.sheet, t.cell));
+    const isTL = unit === '₺';
+    const show = (v) => (typeof v !== 'number') ? String(v ?? '') : isTL ? Math.round(v).toLocaleString('tr-TR') : fmtNum(v);
+    const v0 = vals(); const isF = v0.some((v) => typeof v === 'string' && v[0] === '=');
+    const differ = new Set(v0.map((v) => String(v))).size > 1;
+    const inp = h('input', { class: 'mini-in', type: 'text', inputmode: 'decimal', value: isF ? v0.find((v) => typeof v === 'string') : show(v0[0] ?? 0), readOnly: isF,
+      title: isF ? 'Bu hücre bir formül; Hücre editöründen düzenleyin.' : '',
       style: 'width:100%;border-radius:10px;border:1.5px solid var(--line);background:var(--field);padding:0 ' + (unit ? '44px' : '12px') + ' 0 12px;text-align:right;font-weight:600' });
     if (!isF) {
-      inp.addEventListener('input', () => { inp.value = inp.value.replace(/[^\d.,\-]/g, ''); const n = parseNum(inp.value); if (!isNaN(n)) { S.wb.setRaw(sheet, cell, n); touch(); } });
-      inp.addEventListener('blur', () => { const v = S.wb.getRaw(sheet, cell); inp.value = fmtNum(v ?? 0); });
+      inp.addEventListener('input', () => { inp.value = inp.value.replace(/[^\d.,\-]/g, ''); const n = parseNum(inp.value); if (!isNaN(n)) { targets.forEach((t) => S.wb.setRaw(t.sheet, t.cell, n)); touch(); } });
+      inp.addEventListener('blur', () => { inp.value = show(S.wb.getRaw(targets[0].sheet, targets[0].cell) ?? 0); });
       inp.addEventListener('focus', () => setTimeout(() => inp.select(), 0));
     }
-    return h('div', { class: 'ctl' + (unit ? ' has-u' : '') }, inp, unit ? h('i', { class: 'u' }, unit) : null);
+    return h('div', null, h('div', { class: 'ctl' + (unit ? ' has-u' : '') }, inp, unit ? h('i', { class: 'u' }, unit) : null),
+      differ && !isF ? h('small', { style: 'display:block;color:var(--red);margin-top:4px;font-size:12px' }, 'Sayfalarda farklı değerler vardı; değiştirirseniz hepsi eşitlenir.') : null);
   }
   function quickPanel() {
     return h('div', { class: 'panel' },
-      h('div', { class: 'box card' }, h('h3', null, 'Nasıl çalışır?'), h('p', { class: 's', style: 'margin:0' }, 'Burada yaptığınız değişiklikler anında hesaplamaya uygulanır ve bu cihazda taslak olarak saklanır. Herkese açmak için “Yayınla & güvenlik” sekmesini kullanın.')),
+      h('div', { class: 'box card' }, h('h3', null, 'Nasıl çalışır?'), h('p', { class: 's', style: 'margin:0' }, 'Burada yaptığınız değişiklikler anında hesaplamaya uygulanır ve bu cihazda taslak olarak saklanır. Herkese açmak için “Yayınla & geçmiş” sekmesini kullanın.')),
       S.cfg.admin.quick.map((g) => h('div', { class: 'box card' }, h('h3', null, g.title),
-        h('div', { class: 'kv' }, g.fields.map((f) => h('label', { class: 'f' }, h('span', { style: 'text-transform:none;letter-spacing:0;font-size:12.5px' }, f.label), numCell(f.sheet, f.cell, f.unit)))))));
+        h('div', { class: 'kv' }, g.fields.map((f) => h('label', { class: 'f' }, h('span', { style: 'text-transform:none;letter-spacing:0;font-size:12.5px' }, f.label), numCell(f.targets || [{ sheet: f.sheet, cell: f.cell }], f.unit)))))));
   }
   function tablesPanel() {
     return h('div', { class: 'panel' }, S.cfg.admin.tables.map((t) => h('details', { class: 'card det' },
       h('summary', null, t.title), h('div', { class: 'box', style: 'padding-top:0' },
-        h('div', { class: 'kv' }, t.rows.map((r) => h('label', { class: 'f' }, h('span', { style: 'text-transform:none;letter-spacing:0;font-size:12.5px' }, r.label), numCell(t.sheet, r.cell, t.unit))))))));
+        h('div', { class: 'kv' }, t.rows.map((r) => h('label', { class: 'f' }, h('span', { style: 'text-transform:none;letter-spacing:0;font-size:12.5px' }, r.label), numCell([{ sheet: t.sheet, cell: r.cell }], t.unit))))))));
   }
 
   /* --- hücre editörü --- */
@@ -431,6 +519,10 @@
               : h('label', null, h('span', { class: 'small-l' }, 'Birim'), txt(i.unit || '', (v) => { i.unit = v; touch(); })),
             h('label', null, h('span', { class: 'small-l' }, 'Varsayılan'), txt(String(i.default), (v) => { const o = i.type === 'select' ? i.options.find((x) => String(x) === v.trim()) : parseNum(v); if (o !== undefined && !(typeof o === 'number' && isNaN(o))) { i.default = o; touch(); } else toast('Geçersiz varsayılan'); }))))))),
       h('div', { class: 'box card' }, h('h3', null, 'İş grubu → hesap sayfası'), h('p', { class: 's' }, 'Detaylı dökümde hangi sayfanın gösterileceğini belirler (her satıra GRUP=SAYFA). Asıl hesap yönlendirmesi MAAŞ sayfasındaki sonuç formüllerindedir (G17, C19, G19).'), gsArea),
+      h('div', { class: 'box card' }, h('h3', null, '6 aylık dönem hesabı'), h('p', { class: 's' }, 'Dönem kaç aydan oluşsun ve hangi aylar ikramiyeli hesaplansın.'),
+        h('div', { class: 'kv two' },
+          h('label', null, h('span', { class: 'small-l' }, 'Ay sayısı (1–12)'), txt(String(ui.projection.months), (v) => { const n = parseInt(v, 10); if (n >= 1 && n <= 12) { ui.projection.months = n; touch(); } else toast('1–12 arası girin'); })),
+          h('label', null, h('span', { class: 'small-l' }, 'İkramiyeli aylar (virgülle)'), txt(ui.projection.bonusMonths.join(', '), (v) => { const a = v.split(',').map((x) => parseInt(x.trim(), 10)).filter((x) => x >= 1 && x <= 12); ui.projection.bonusMonths = a; touch(); })))),
       h('div', { class: 'box card' }, h('h3', null, 'Uygulama metinleri'),
         h('div', { class: 'kv two' }, h('label', null, h('span', { class: 'small-l' }, 'Uygulama adı'), txt(ui.appName, (v) => { ui.appName = v || ui.appName; touch(); })),
           h('label', null, h('span', { class: 'small-l' }, 'Alt başlık'), txt(ui.tagline, (v) => { ui.tagline = v; touch(); }))),
@@ -453,13 +545,13 @@
       if (!confirm('Değişiklikler HERKESE anında yayınlanacak. Devam edilsin mi?')) return;
       pub.disabled = true; msg.className = 'msg'; msg.textContent = 'Yayınlanıyor…';
       try {
-        const rev = await BE.publish(out, S.remoteRev, note.value.trim());
+        S.publishing = true; const rev = await BE.publish(out, S.remoteRev, note.value.trim());
         S.published = clone(out); S.pubJSON = JSON.stringify(exportCfg(out)); S.baseRev = rev; S.remoteRev = rev; store.del('netly.draft');
         msg.className = 'msg ok'; msg.textContent = 'Yayınlandı (rev ' + rev + '). Açık olan tüm cihazlar anında güncellenir.'; refreshAdminBadges(); loadHist();
       } catch (e) {
         msg.className = 'msg err';
         msg.textContent = (e && e.code === 'permission-denied') ? 'Yetki reddedildi: oturumunuz eski olabilir (çıkış yapıp 2. adımla tekrar girin) ya da aynı anda başka bir yayın yapılmış olabilir.' : 'Yayınlanamadı: ' + ((e && e.message) || e);
-      } finally { pub.disabled = false; }
+      } finally { S.publishing = false; pub.disabled = false; }
     } }, S.remoteRev > 0 ? 'Herkese yayınla (anında)' : 'İlk yayını yap');
     const histBox = h('div', { class: 'tbl' });
     function loadHist() {
@@ -467,11 +559,17 @@
       BE.listHistory(20).then((list) => {
         if (!list.length) { histBox.replaceChildren(h('p', { class: 's' }, 'Henüz yayın geçmişi yok.')); return; }
         histBox.replaceChildren(...list.map((x) => h('div', { class: 'row', style: 'align-items:center;flex-wrap:wrap' },
-          h('span', null, h('b', null, 'rev ' + x.rev), ' · ' + fmtDate(x.at) + (x.note ? ' · ' + x.note : '')),
-          h('button', { class: 'btn sm', onclick: () => {
-            try { const c = JSON.parse(x.payload); if (!validateConfig(c)) throw new Error('geçersiz'); setCfg(c); touch(); S.tab = 'publish'; renderAdmin(); toast('rev ' + x.rev + ' taslağa yüklendi; yayınlamak için “Herkese yayınla”'); }
-            catch (e) { toast('Bu sürüm yüklenemedi'); }
-          } }, 'Taslağa yükle'))));
+          h('span', null, h('b', null, 'rev ' + x.rev), ' · ' + fmtDate(x.at) + (x.note ? ' · ' + x.note : ''), x.rev === S.remoteRev ? h('i', { class: 'tag' }, 'yayında') : null),
+          h('span', { style: 'display:flex;gap:6px' },
+            h('button', { class: 'btn sm', onclick: () => {
+              try { const c = JSON.parse(x.payload); if (!validateConfig(c)) throw new Error('geçersiz'); setCfg(c); touch(); S.tab = 'publish'; renderAdmin(); toast('rev ' + x.rev + ' taslağa yüklendi; yayınlamak için “Herkese yayınla”'); }
+              catch (e) { toast('Bu sürüm yüklenemedi'); }
+            } }, 'Taslağa yükle'),
+            x.rev === S.remoteRev ? null : h('button', { class: 'btn sm', style: 'color:var(--red);border-color:var(--red)', onclick: async () => {
+              if (!confirm('rev ' + x.rev + ' kalıcı olarak silinsin mi? Geri alınamaz.')) return;
+              try { await BE.deleteHistory(x.rev); toast('rev ' + x.rev + ' silindi'); loadHist(); }
+              catch (e) { toast('Silinemedi (yetki: güncel kuralları yayınladınız mı?)'); }
+            } }, 'Sil')))));
       }).catch(() => histBox.replaceChildren(h('p', { class: 'msg err' }, 'Geçmiş okunamadı (yetki veya ağ).')));
     }
     const file = h('input', { type: 'file', accept: '.json', class: 'sr', id: 'imp', onchange: async (e) => {
@@ -484,7 +582,7 @@
       h('div', { class: 'box card' }, h('h3', null, 'Herkese yayınla'),
         h('p', { class: 's' }, 'Yaptığınız değişiklikler şimdilik yalnızca bu cihazda taslaktır. Yayınlayınca uygulamayı açık tutan herkes anında güncellenir. Her yayın, geri alınabilir bir sürüm olarak kaydedilir.'),
         note, h('div', { style: 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap' }, pub), msg),
-      h('div', { class: 'box card' }, h('h3', null, 'Sürüm geçmişi'), h('p', { class: 's' }, 'Son 20 yayın. “Taslağa yükle” eski sürümü düzenleme alanına getirir; yayınlayana kadar kimseyi etkilemez.'), histBox),
+      h('div', { class: 'box card' }, h('h3', null, 'Sürüm geçmişi'), h('p', { class: 's' }, 'Son 20 yayın. “Taslağa yükle” eski sürümü düzenleme alanına getirir; yayınlayana kadar kimseyi etkilemez. Yayındaki sürüm silinemez.'), histBox),
       h('div', { class: 'box card' }, h('h3', null, 'Yedek'),
         h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
           h('button', { class: 'btn', onclick: () => downloadText('netly-yedek.json', JSON.stringify(exportCfg(S.cfg), null, 1), 'application/json') }, 'Yedeği indir (JSON)'),
@@ -501,7 +599,7 @@
         h('ul', { class: 'steps' },
           h('li', null, 'Yazma yetkisi yalnızca sunucu kurallarında tanımlı yöneticiye aittir; arayüzü değiştirmek yetki vermez.'),
           h('li', null, 'Yönetici oturumu ' + BE.idleMinutes + ' dakika işlemsizlikte kapanır ve sekme kapanınca sona erer.'),
-          h('li', null, 'Her yayın değiştirilemez bir sürüm olarak saklanır (kim/ne zaman/not).'),
+          h('li', null, 'Her yayın sürüm olarak saklanır (kim/ne zaman/not); eski sürümleri yalnızca siz silebilirsiniz.'),
           h('li', null, 'Formüller güvenli ayrıştırıcıyla çalışır; yapılandırma yüklenirken biçim ve boyut denetimi yapılır.'))));
   }
 
@@ -511,16 +609,17 @@
     if (location.hash === '#admin') { if (adminGranted()) renderAdmin(); else authView(); }
     else renderUser();
   }
-  function adoptPublished(cfg, rev) { S.published = cfg; S.pubJSON = JSON.stringify(exportCfg(cfg)); S.baseRev = rev; setCfg(clone(cfg)); }
+  function adoptPublished(cfg, rev) { cfg = migrateConfig(clone(cfg)); S.published = cfg; S.pubJSON = JSON.stringify(exportCfg(cfg)); S.baseRev = rev; setCfg(clone(cfg)); }
 
   function onRemote(cfg, meta) {
     if (!cfg) { S.remoteRev = 0; refreshAdminBadges(); return; }
     if (!validateConfig(cfg)) { console.warn('Geçersiz yapılandırma yok sayıldı'); return; }
     if (meta.rev < S.remoteRev) return; // eski önbellek kaydı
     const prev = S.remoteRev; S.remoteRev = meta.rev;
+    if (S.publishing) { store.set('netly.lastgood', { rev: meta.rev, cfg }); return; } // kendi yayınımız; durum yayın bitince güncellenir
     store.set('netly.lastgood', { rev: meta.rev, cfg });
     if (S.admin && isDirty()) { refreshAdminBadges(); if (meta.rev !== prev) toast('Yayında yeni bir sürüm var (rev ' + meta.rev + ')'); return; }
-    const same = S.pubJSON === JSON.stringify(exportCfg(cfg));
+    const same = S.pubJSON === JSON.stringify(exportCfg(migrateConfig(clone(cfg))));
     const oldSig = JSON.stringify(S.cfg.ui);
     adoptPublished(cfg, meta.rev);
     if (same) { refreshAdminBadges(); return; }

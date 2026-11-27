@@ -73,6 +73,7 @@
       batch.set(F.doc(db, 'configHistory', String(rev)), data);
       await batch.commit(); return rev;
     },
+    async deleteHistory(rev) { const { F } = await init(); await F.deleteDoc(F.doc(db, 'configHistory', String(rev))); },
     async listHistory(n) {
       const { F } = await init();
       const q = F.query(F.collection(db, 'configHistory'), F.orderBy('rev', 'desc'), F.limit(n || 20));

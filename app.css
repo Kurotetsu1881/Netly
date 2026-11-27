@@ -178,3 +178,15 @@ textarea.ta{width:100%;min-height:90px;border-radius:12px;border:1.5px solid var
 .stack{grid-template-columns:1fr 1fr;gap:12px}
 .stack h3{grid-column:1/-1}
 @media(min-width:560px){.stack{grid-template-columns:1fr}}
+
+.prow{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;padding:10px 18px;font-size:14.5px}
+.prow.head{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700;padding-bottom:4px}
+.prow.head span:nth-child(n+2),.prow span.num{text-align:right;min-width:84px}
+.prow.tot{border-top:2px solid var(--line);font-weight:800}
+.prow.avg{color:var(--muted);padding-top:0}
+details.mo{border-top:1px dashed var(--line)}
+details.mo>summary{list-style:none;cursor:pointer;min-height:48px}
+details.mo>summary::-webkit-details-marker{display:none}
+details.mo[open]>summary{background:var(--field)}
+.tag{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:var(--red-soft);color:var(--red);font-size:11px;font-style:normal;font-weight:700;vertical-align:1px}
+details.mo .sec{padding-top:2px}
