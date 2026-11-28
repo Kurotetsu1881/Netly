@@ -295,18 +295,32 @@
     const P = S.cfg.ui.projection, sh = sheetForGroup(), wb = S.wb;
     if (!P || !sh || !wb.hasSheet(sh)) return null;
     const orig = { cum: wb.getRaw(MAAS, P.cumulCell), carry: wb.getRaw(MAAS, P.carryCell), bonus: wb.getRaw(MAAS, P.bonusCell) };
-    let cum = typeof orig.cum === 'number' ? orig.cum : 0, carry = typeof orig.carry === 'number' ? orig.carry : 0;
-    const out = { start: { cum, carry }, months: [], error: null };
+    let cum = typeof orig.cum === 'number' ? orig.cum : 0;
+    const start0 = typeof orig.carry === 'number' ? Math.max(0, orig.carry) : 0;
+    /* SGK matrah devri: bir ayın devri izleyen ilk iki ayda kullanılabilir; 3. aya kalan kısım düşer (FIFO). */
+    const LIFE = P.carryMonths || 2;
+    let lots = start0 > 0 ? [{ amt: start0, age: 0 }] : [];
+    const out = { start: { cum, carry: start0 }, months: [], error: null, life: LIFE };
     try {
       for (let m = 1; m <= P.months; m++) {
         const bonus = P.bonusMonths.includes(m);
-        wb.setRaw(MAAS, P.cumulCell, cum); wb.setRaw(MAAS, P.carryCell, carry); wb.setRaw(MAAS, P.bonusCell, bonus ? P.bonusOn : P.bonusOff);
+        const carryIn = lots.reduce((s, l) => s + l.amt, 0);
+        wb.setRaw(MAAS, P.cumulCell, cum); wb.setRaw(MAAS, P.carryCell, carryIn); wb.setRaw(MAAS, P.bonusCell, bonus ? P.bonusOn : P.bonusOff);
         const net = resVal('net'), brut = resVal('brut'), mat = resVal('matrah');
         if (typeof net !== 'number' || typeof brut !== 'number' || typeof mat !== 'number') { out.error = m; break; }
-        const nc = wb.get(sh, P.carryOut);
-        out.months.push({ m, bonus, net, brut, mat, rate: bracketRate(sh, mat), carryOut: typeof nc === 'number' ? nc : 0,
+        const tot = wb.get(sh, P.carryOut), own = wb.get(sh, P.carryNewOut || 'K17');
+        const R = typeof tot === 'number' ? tot : 0;
+        const fresh = Math.min(R, typeof own === 'number' ? Math.max(0, own) : R);
+        const oldLeft = Math.max(0, Math.min(carryIn, R - fresh));
+        let used = carryIn - oldLeft;
+        for (const l of lots) { const t = Math.min(l.amt, used); l.amt -= t; used -= t; }
+        const expired = lots.filter((l) => l.age + 1 >= LIFE && l.amt > 0.005).reduce((s, l) => s + l.amt, 0);
+        lots = lots.filter((l) => l.amt > 0.005 && l.age + 1 < LIFE).map((l) => ({ amt: l.amt, age: l.age + 1 }));
+        if (fresh > 0.005) lots.push({ amt: fresh, age: 0 });
+        const carryOut = lots.reduce((s, l) => s + l.amt, 0);
+        out.months.push({ m, bonus, net, brut, mat, rate: bracketRate(sh, mat), carryIn, carryOut, expired, absorbed: carryIn - oldLeft - expired > 0 ? carryIn - oldLeft - expired : 0,
           earn: scan(sh, 'B', 'E', 3, 30, 'earn'), ded: scan(sh, 'G', 'H', 3, 30, 'earn') });
-        cum = mat; carry = typeof nc === 'number' ? nc : 0;
+        cum = mat;
       }
     } finally {
       wb.setRaw(MAAS, P.cumulCell, orig.cum); wb.setRaw(MAAS, P.carryCell, orig.carry); wb.setRaw(MAAS, P.bonusCell, orig.bonus); wb.clear();
@@ -324,7 +338,9 @@
       h('div', { class: 'hint', style: 'padding:0 18px 10px;color:var(--ink)' }, h('b', null, 'Nasıl kullanılmalı? '),
         'Hesap, 6’şar aylık dönemler için sağlıklı sonuç verir. ',
         h('b', null, 'İlk 6 ay (Ocak–Haziran): '), 'Kümüle Gelir 0 seçilmeli, Vergi Devri ise Aralık ayındaki değere göre girilmelidir. ',
-        h('b', null, 'İkinci 6 ay (Temmuz–Aralık): '), 'Kümüle Gelir ve Vergi Devri alanlarına Haziran ayının değerleri girilmelidir.')];
+        h('b', null, 'İkinci 6 ay (Temmuz–Aralık): '), 'Kümüle Gelir ve Vergi Devri alanlarına Haziran ayının değerleri girilmelidir.'),
+      h('div', { class: 'hint', style: 'padding:0 18px 10px;color:var(--ink)' }, h('b', null, 'SGK devri süresi: '),
+        'Bir ayın SGK matrah devri izleyen ilk ' + d.life + ' ayda (tavanın altında kalan matrahlara eklenerek) kullanılabilir; ' + (d.life + 1) + '. aya kalan kısım hesaba katılmaz ve “Süresi dolup düşen devir” olarak gösterilir. Girdiğiniz başlangıç devri, önceki ayın devri sayılır.')];
     const head = h('div', { class: 'prow head' }, h('span', null, 'Ay'), h('span', null, 'Brüt'), h('span', null, 'Net'));
     const list = h('div', { class: 'plist' }, head);
     let tb = 0, tn = 0;
@@ -332,7 +348,7 @@
       tb += x.brut; tn += x.net;
       const body = h('div', { class: 'sec' },
         secEl('Kazançlar', x.earn), secEl('Kesintiler', x.ded, true),
-        secEl('Dönem sonu', [{ label: 'Kümüle vergi matrahı', v: x.mat }, { label: 'Sonraki aya SGK devri', v: x.carryOut }].filter((r) => r.v > 0 || /Kümüle/.test(r.label))),
+        secEl('Dönem sonu', [{ label: 'Kümüle vergi matrahı', v: x.mat }, { label: 'Bu aya gelen SGK devri', v: x.carryIn }, { label: 'Süresi dolup düşen devir', v: x.expired }, { label: 'Sonraki aya SGK devri', v: x.carryOut }].filter((r) => r.v > 0 || /Kümüle/.test(r.label))),
         x.rate ? h('div', { class: 'row' }, h('span', null, 'Vergi dilimi'), h('span', { class: 'num' }, '%' + x.rate)) : null);
       list.append(h('details', { class: 'mo', open: openMonths.has(x.m), ontoggle: (e) => { if (e.target.open) openMonths.add(x.m); else openMonths.delete(x.m); } },
         h('summary', { class: 'prow' }, h('span', null, x.m + '. Ay', x.bonus ? h('i', { class: 'tag' }, 'ikramiyeli') : null), h('span', { class: 'num' }, money(x.brut)), h('b', { class: 'num' }, money(x.net))), body));
