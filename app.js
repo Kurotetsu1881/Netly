@@ -178,6 +178,37 @@
   }
   function setInput(inp, v) { S.wb.setRaw(MAAS, inp.cell, v); saveInputs(); updateResults(); }
 
+  /* ---- Kullanıcı ayarları (tema + yazı boyutu; yalnızca bu cihazda saklanır) ---- */
+  const THEMES = [['auto', 'Otomatik', ['#eef1f6', '#ffffff', '#0a2a5e']], ['light', 'Açık', ['#eef1f6', '#ffffff', '#0a2a5e']], ['dark', 'Koyu', ['#0b1220', '#131c30', '#8db3ff']],
+    ['ocean', 'Okyanus', ['#e6f3f3', '#ffffff', '#0b5563']], ['sunset', 'Gün batımı', ['#fbf1e6', '#fffdf9', '#8a3a14']]];
+  const FSIZES = [['xs', 'Çok küçük'], ['s', 'Küçük'], ['m', 'Orta'], ['l', 'Büyük']];
+  const THEME_COLOR = { auto: '#0a2a5e', light: '#0a2a5e', dark: '#0b1220', ocean: '#0b5563', sunset: '#8a3a14' };
+  function loadPrefs() { let p = {}; try { p = JSON.parse(localStorage.getItem('netly.prefs') || '{}') || {}; } catch (e) { p = {}; } return { theme: THEMES.some((t) => t[0] === p.theme) ? p.theme : 'auto', fs: FSIZES.some((f) => f[0] === p.fs) ? p.fs : 'm' }; }
+  function applyPrefs(p) {
+    const r = document.documentElement;
+    if (p.theme === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', p.theme);
+    if (p.fs === 'm') r.removeAttribute('data-fs'); else r.setAttribute('data-fs', p.fs);
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', p.theme === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme:dark)').matches ? '#0b1220' : THEME_COLOR[p.theme]);
+  }
+  function savePrefs(p) { try { localStorage.setItem('netly.prefs', JSON.stringify(p)); } catch (e) { /* yok say */ } applyPrefs(p); }
+  function openSettings() {
+    let p = loadPrefs(); const ov = h('div', { class: 'ov', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Ayarlar' });
+    const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const draw = () => ov.replaceChildren(h('div', { class: 'sheet' },
+      h('h2', null, 'Ayarlar'), h('p', { class: 's', style: 'margin:0;color:var(--muted);font-size:calc(13px*var(--fs))' }, 'Bu ayarlar yalnızca bu cihazda geçerlidir.'),
+      h('h3', null, 'Görünüm'),
+      h('div', { class: 'opts' }, THEMES.map(([k, t, c]) => h('button', { class: 'opt', 'aria-pressed': String(p.theme === k), onclick: () => { p = { ...p, theme: k }; savePrefs(p); draw(); } },
+        h('span', { class: 'sw' }, c.map((x) => h('i', { style: 'background:' + x }))), t))),
+      h('h3', null, 'Yazı boyutu'),
+      h('div', { class: 'opts' }, FSIZES.map(([k, t]) => h('button', { class: 'opt fsopt', 'aria-pressed': String(p.fs === k), onclick: () => { p = { ...p, fs: k }; savePrefs(p); draw(); } }, t))),
+      h('div', { style: 'display:flex;gap:8px;margin-top:20px' },
+        h('button', { class: 'btn ghost', onclick: () => { p = { theme: 'auto', fs: 'm' }; savePrefs(p); draw(); } }, 'Varsayılana dön'),
+        h('button', { class: 'btn pri', onclick: close }, 'Tamam'))));
+    ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+    document.addEventListener('keydown', onKey); draw(); document.body.appendChild(ov);
+  }
+
   function renderUser() {
     const c = S.cfg, ui = c.ui;
     const inputs1 = ui.inputs.filter((i) => i.col === 1), inputs2 = ui.inputs.filter((i) => i.col !== 1);
@@ -199,6 +230,7 @@
         h('div', { class: 'brand' }, h('img', { src: 'icons/logo-mark.png', alt: 'Netly logosu', width: 40, height: 41 }),
           h('div', null, h('b', null, ui.appName.toUpperCase()), h('span', null, ui.tagline))),
         h('div', { class: 'sp' }),
+        h('button', { class: 'chip', 'aria-label': 'Ayarlar', onclick: openSettings }, '⚙ Ayarlar'),
         S.admin ? h('button', { class: 'chip on', onclick: () => { location.hash = '#admin'; } }, '⚙ Yönetici') : null)),
       h('main', { class: 'wrap' }, banner,
         h('div', { class: 'grid' },
@@ -288,7 +320,11 @@
     const P = S.cfg.ui.projection;
     const kids = [h('p', { class: 'hint', style: 'padding:0 18px 8px' },
       'Başlangıç: Kümüle Gelir ' + money(d.start.cum) + ' · Vergi Devri ' + money(d.start.carry) + ' (yukarıdaki alanlardan). Her ay bir önceki ayın kümüle vergi matrahından devam eder; ' +
-      P.bonusMonths.join('. ve ') + '. aylar ikramiyeli hesaplanır. Mesai, izin ve diğer girişler her ay aynı kabul edilir.')];
+      P.bonusMonths.join('. ve ') + '. aylar ikramiyeli hesaplanır. Mesai, izin ve diğer girişler her ay aynı kabul edilir.'),
+      h('div', { class: 'hint', style: 'padding:0 18px 10px;color:var(--ink)' }, h('b', null, 'Nasıl kullanılmalı? '),
+        'Hesap, 6’şar aylık dönemler için sağlıklı sonuç verir. ',
+        h('b', null, 'İlk 6 ay (Ocak–Haziran): '), 'Kümüle Gelir 0 seçilmeli, Vergi Devri ise Aralık ayındaki değere göre girilmelidir. ',
+        h('b', null, 'İkinci 6 ay (Temmuz–Aralık): '), 'Kümüle Gelir ve Vergi Devri alanlarına Haziran ayının değerleri girilmelidir.')];
     const head = h('div', { class: 'prow head' }, h('span', null, 'Ay'), h('span', null, 'Brüt'), h('span', null, 'Net'));
     const list = h('div', { class: 'plist' }, head);
     let tb = 0, tn = 0;
@@ -321,8 +357,8 @@
 
   /* ================= Yönetici: kimlik doğrulama (Firebase Auth + TOTP) ================= */
   const BE = window.NetlyBackend;
-  const inputStyle = 'width:100%;height:48px;border-radius:12px;border:1.5px solid var(--line);background:var(--field);padding:0 14px;font-size:16px';
-  const pTxt = (t) => h('p', { style: 'color:var(--muted);margin:0 0 12px;font-size:14px' }, t);
+  const inputStyle = 'width:100%;height:48px;border-radius:12px;border:1.5px solid var(--line);background:var(--field);padding:0 14px;font-size:calc(16px*var(--fs))';
+  const pTxt = (t) => h('p', { style: 'color:var(--muted);margin:0 0 12px;font-size:calc(14px*var(--fs))' }, t);
   const outBtn = () => h('button', { class: 'btn', onclick: () => doSignOut() }, 'Çıkış yap');
   const adminGranted = () => !!(S.user && S.user.isAdmin);
   function authErr(e) {
@@ -415,18 +451,18 @@
       inp.addEventListener('focus', () => setTimeout(() => inp.select(), 0));
     }
     return h('div', null, h('div', { class: 'ctl' + (unit ? ' has-u' : '') }, inp, unit ? h('i', { class: 'u' }, unit) : null),
-      differ && !isF ? h('small', { style: 'display:block;color:var(--red);margin-top:4px;font-size:12px' }, 'Sayfalarda farklı değerler vardı; değiştirirseniz hepsi eşitlenir.') : null);
+      differ && !isF ? h('small', { style: 'display:block;color:var(--red);margin-top:4px;font-size:calc(12px*var(--fs))' }, 'Sayfalarda farklı değerler vardı; değiştirirseniz hepsi eşitlenir.') : null);
   }
   function quickPanel() {
     return h('div', { class: 'panel' },
       h('div', { class: 'box card' }, h('h3', null, 'Nasıl çalışır?'), h('p', { class: 's', style: 'margin:0' }, 'Burada yaptığınız değişiklikler anında hesaplamaya uygulanır ve bu cihazda taslak olarak saklanır. Herkese açmak için “Yayınla & geçmiş” sekmesini kullanın.')),
       S.cfg.admin.quick.map((g) => h('div', { class: 'box card' }, h('h3', null, g.title),
-        h('div', { class: 'kv' }, g.fields.map((f) => h('label', { class: 'f' }, h('span', { style: 'text-transform:none;letter-spacing:0;font-size:12.5px' }, f.label), numCell(f.targets || [{ sheet: f.sheet, cell: f.cell }], f.unit)))))));
+        h('div', { class: 'kv' }, g.fields.map((f) => h('label', { class: 'f' }, h('span', { style: 'text-transform:none;letter-spacing:0;font-size:calc(12.5px*var(--fs))' }, f.label), numCell(f.targets || [{ sheet: f.sheet, cell: f.cell }], f.unit)))))));
   }
   function tablesPanel() {
     return h('div', { class: 'panel' }, S.cfg.admin.tables.map((t) => h('details', { class: 'card det' },
       h('summary', null, t.title), h('div', { class: 'box', style: 'padding-top:0' },
-        h('div', { class: 'kv' }, t.rows.map((r) => h('label', { class: 'f' }, h('span', { style: 'text-transform:none;letter-spacing:0;font-size:12.5px' }, r.label), numCell([{ sheet: t.sheet, cell: r.cell }], t.unit))))))));
+        h('div', { class: 'kv' }, t.rows.map((r) => h('label', { class: 'f' }, h('span', { style: 'text-transform:none;letter-spacing:0;font-size:calc(12.5px*var(--fs))' }, r.label), numCell([{ sheet: t.sheet, cell: r.cell }], t.unit))))))));
   }
 
   /* --- hücre editörü --- */
@@ -644,7 +680,7 @@
   }
 
   async function boot() {
-    let bundled = null;
+    applyPrefs(loadPrefs()); let bundled = null;
     try { bundled = await loadConfig(); } catch (e) { /* yedek yok */ }
     const last = store.get('netly.lastgood');
     const start = (last && validateConfig(last.cfg)) ? last : (bundled && validateConfig(bundled) ? { cfg: bundled, rev: 0 } : null);
