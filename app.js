@@ -180,9 +180,9 @@
 
   /* ---- Kullanıcı ayarları (tema + yazı boyutu; yalnızca bu cihazda saklanır) ---- */
   const THEMES = [['auto', 'Otomatik', ['#eef1f6', '#ffffff', '#0a2a5e']], ['light', 'Açık', ['#eef1f6', '#ffffff', '#0a2a5e']], ['dark', 'Koyu', ['#0b1220', '#131c30', '#8db3ff']],
-    ['ocean', 'Okyanus', ['#e6f3f3', '#ffffff', '#0b5563']], ['sunset', 'Gün batımı', ['#fbf1e6', '#fffdf9', '#8a3a14']]];
+    ['ocean', 'Okyanus', ['#e6f3f3', '#ffffff', '#0b5563']], ['sunset', 'Gün batımı', ['#fbf1e6', '#fffdf9', '#8a3a14']], ['emerald', 'Zümrüt', ['#e9f5ee', '#ffffff', '#14683f']]];
   const FSIZES = [['xs', 'Çok küçük'], ['s', 'Küçük'], ['m', 'Orta'], ['l', 'Büyük']];
-  const THEME_COLOR = { auto: '#0a2a5e', light: '#0a2a5e', dark: '#0b1220', ocean: '#0b5563', sunset: '#8a3a14' };
+  const THEME_COLOR = { auto: '#0a2a5e', light: '#0a2a5e', dark: '#0b1220', ocean: '#0b5563', sunset: '#8a3a14', emerald: '#14683f' };
   function loadPrefs() { let p = {}; try { p = JSON.parse(localStorage.getItem('netly.prefs') || '{}') || {}; } catch (e) { p = {}; } return { theme: THEMES.some((t) => t[0] === p.theme) ? p.theme : 'auto', fs: FSIZES.some((f) => f[0] === p.fs) ? p.fs : 'm' }; }
   function applyPrefs(p) {
     const r = document.documentElement;
