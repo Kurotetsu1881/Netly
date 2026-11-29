@@ -663,9 +663,13 @@
   }
   function adoptPublished(cfg, rev) { cfg = migrateConfig(clone(cfg)); S.published = cfg; S.pubJSON = JSON.stringify(exportCfg(cfg)); S.baseRev = rev; setCfg(clone(cfg)); }
 
+  /* GitHub'daki config.js'in "dataVersion" değeri yayındakinden büyükse GitHub'daki yapı geçerli olur (yapı değişikliği için JSON yüklemeye gerek kalmaz). */
+  let BUNDLED = null;
+  const newerBundled = (cfg) => BUNDLED && validateConfig(BUNDLED) && (BUNDLED.dataVersion | 0) > ((cfg && cfg.dataVersion) | 0);
   function onRemote(cfg, meta) {
     if (!cfg) { S.remoteRev = 0; refreshAdminBadges(); return; }
     if (!validateConfig(cfg)) { console.warn('Geçersiz yapılandırma yok sayıldı'); return; }
+    if (newerBundled(cfg)) cfg = clone(BUNDLED);
     if (meta.rev < S.remoteRev) return; // eski önbellek kaydı
     const prev = S.remoteRev; S.remoteRev = meta.rev;
     if (S.publishing) { store.set('netly.lastgood', { rev: meta.rev, cfg }); return; } // kendi yayınımız; durum yayın bitince güncellenir
@@ -727,7 +731,9 @@
   async function boot() {
     applyPrefs(loadPrefs()); let bundled = null;
     try { bundled = await loadConfig(); } catch (e) { /* yedek yok */ }
-    const last = store.get('netly.lastgood');
+    BUNDLED = bundled;
+    let last = store.get('netly.lastgood');
+    if (last && validateConfig(last.cfg) && newerBundled(last.cfg)) last = { rev: last.rev, cfg: clone(bundled) };
     const start = (last && validateConfig(last.cfg)) ? last : (bundled && validateConfig(bundled) ? { cfg: bundled, rev: 0 } : null);
     if (!start) {
       $root.replaceChildren(h('div', { class: 'boot' }, h('p', null, 'Uygulama yüklenemedi.'), h('button', { class: 'btn pri', onclick: () => location.reload() }, 'Yeniden dene')));

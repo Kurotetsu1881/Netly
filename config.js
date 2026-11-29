@@ -1,6 +1,7 @@
 /* Netly yapılandırması — Yönetici panelinden "Yayınla" ile üretilir. GitHub'da bu dosyayı değiştirerek yedek yapılandırmayı güncelleyebilirsiniz. */
 window.NETLY_CONFIG = {
  "version": 1,
+ "dataVersion": 0,
  "updatedAt": "2026-11-29",
  "ui": {
   "appName": "Netly",
