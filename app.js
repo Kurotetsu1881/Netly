@@ -246,7 +246,7 @@
               h('button', { class: 'btn ghost', onclick: resetInputs }, 'Sıfırla')),
             detailsEl, els.projEl,
             h('p', { class: 'hint' }, ui.note)))),
-      h('footer', null, h('span', null, '© ' + ui.appName), h('span', null, '·'), h('button', { class: 'lnk', onclick: () => { location.hash = '#admin'; } }, 'Yönetici girişi')),
+      h('footer', null, h('span', null, '© ' + ui.appName + (self.NETLY_VERSION ? ' · v' + self.NETLY_VERSION : '')), h('span', null, '·'), h('button', { class: 'lnk', onclick: () => { location.hash = '#admin'; } }, 'Yönetici girişi')),
       els.dock);
     $root.replaceChildren(page);
     updateResults();
@@ -695,6 +695,35 @@
     route();
   }
 
+  /* ---- Uygulama güncellemesi: yeni sürüm hazır olunca bildirim; "Güncelle" ile yeniden başlar ---- */
+  function setupUpdates() {
+    if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
+    let reloading = false, shown = false;
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading || !hadController) return; reloading = true; location.reload(); });
+    const offer = (w) => {
+      if (shown || !w) return; shown = true;
+      const bar = h('div', { class: 'upd', role: 'alert' }, h('span', null, 'Netly’nin yeni sürümü hazır.'),
+        h('button', { class: 'btn pri sm', onclick: () => {
+          if (S.admin && isDirty() && !confirm('Yayınlanmamış taslak değişiklikleriniz var; güncellemede kaybolabilir. Yine de güncellensin mi?')) return;
+          bar.querySelector('button').disabled = true; bar.querySelector('button').textContent = 'Güncelleniyor…'; w.postMessage('SKIP_WAITING');
+          setTimeout(() => { if (!reloading) location.reload(); }, 4000);
+        } }, 'Güncelle'),
+        h('button', { class: 'btn ghost sm', onclick: () => { bar.remove(); shown = false; snoozed = Date.now(); } }, 'Sonra'));
+      document.body.appendChild(bar);
+    };
+    let snoozed = 0;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      const watch = (w) => { if (!w) return; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); }); };
+      if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+      reg.addEventListener('updatefound', () => watch(reg.installing));
+      const check = () => { if (Date.now() - snoozed < 60000) return; reg.update().then(() => { if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting); }).catch(() => { }); };
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+      window.addEventListener('online', check);
+      setInterval(check, 30 * 60 * 1000);
+    }).catch(() => { });
+  }
+
   async function boot() {
     applyPrefs(loadPrefs()); let bundled = null;
     try { bundled = await loadConfig(); } catch (e) { /* yedek yok */ }
@@ -708,7 +737,7 @@
     adoptPublished(start.cfg, start.rev);
     window.addEventListener('hashchange', route);
     route();
-    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { });
+    setupUpdates();
     if (BE && BE.enabled) {
       BE.subscribeConfig(onRemote, (e) => console.warn('Canlı güncelleme hatası', e && e.code)).catch((e) => console.warn('Firebase başlatılamadı', e && e.message));
       BE.onAuth(onAuthChange).catch(() => { });

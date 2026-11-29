@@ -217,3 +217,8 @@ details.mo .sec{padding-top:2px}
 .sw{display:flex;gap:0;border-radius:8px;overflow:hidden;border:1px solid rgba(0,0,0,.15);width:54px;height:22px}
 .sw i{flex:1;display:block}
 .fsopt{flex-direction:row;justify-content:center}
+
+.upd{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:80;max-width:520px;margin:0 auto;background:var(--navy);color:#fff;border-radius:16px;padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;box-shadow:0 10px 30px rgba(0,0,0,.35);font-weight:600;font-size:calc(14px*var(--fs))}
+.upd span{flex:1 1 160px}
+.upd .btn.pri{background:#fff;color:#0a2a5e;border-color:#fff}
+.upd .btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.5)}

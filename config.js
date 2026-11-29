@@ -1,7 +1,7 @@
-/* Netly varsayılan (yedek) yapılandırması. Canlı veri Firebase'den gelir; bu dosya yalnızca ilk kurulum tohumu ve çevrimdışı yedektir. */
+/* Netly yapılandırması — Yönetici panelinden "Yayınla" ile üretilir. GitHub'da bu dosyayı değiştirerek yedek yapılandırmayı güncelleyebilirsiniz. */
 window.NETLY_CONFIG = {
  "version": 1,
- "updatedAt": "2026-11-26",
+ "updatedAt": "2026-11-29",
  "ui": {
   "appName": "Netly",
   "tagline": "Maaş Hesaplama",
@@ -93,14 +93,15 @@ window.NETLY_CONFIG = {
     "options": [
      2,
      3,
-     "PAZARLI"
+     "2 (PAZAR)",
+     "3 (PAZAR)"
     ],
     "col": 1,
     "default": 2
    },
    {
     "id": "tip",
-    "label": "Tip Tazminatı",
+    "label": "Tip Sayısı",
     "cell": "C11",
     "type": "select",
     "options": [
@@ -133,9 +134,25 @@ window.NETLY_CONFIG = {
      "YOK",
      "BAŞTEKNİSYEN",
      "ŞEF",
-     "MCC",
      "BOARDMAN",
-     "C KATEGORİ"
+     "C KATEGORİ",
+     "TEKNİK ÖĞRETMEN",
+     "KALİTE"
+    ],
+    "col": 1,
+    "default": "YOK"
+   },
+   {
+    "id": "authority",
+    "label": "Yetki",
+    "cell": "C17",
+    "type": "select",
+    "options": [
+     "YOK",
+     "MCC",
+     "ENG RUN UP",
+     "KALİBRASYON",
+     "A KATEGORİ"
     ],
     "col": 1,
     "default": "YOK"
@@ -202,10 +219,19 @@ window.NETLY_CONFIG = {
     "unit": "gün",
     "col": 2,
     "default": 0
+   },
+   {
+    "id": "flight",
+    "label": "Uçuş Görevi",
+    "cell": "G17",
+    "type": "number",
+    "unit": "adet",
+    "col": 2,
+    "default": 0
    }
   ],
   "result": {
-   "matrah": "G17",
+   "matrah": "G18",
    "brut": "C19",
    "net": "G19"
   },
@@ -224,45 +250,48 @@ window.NETLY_CONFIG = {
   "sheets": {
    "MAAŞ": {
     "B3": "İŞ GRUBU",
-    "C3": "TDP",
+    "C3": "QM",
     "F3": "SAĞLIK SİGORTASI",
+    "G3": 0,
     "B5": "İŞ/UÇUŞ",
-    "C5": "A1",
+    "C5": "E",
     "F5": "GÜNDÜZ MESAİ",
+    "G5": 0,
     "B7": "KIDEM",
-    "C7": 10,
+    "C7": 19,
     "F7": "GECE MESAİ",
+    "G7": 0,
     "B9": "VARDİYA",
     "C9": 2,
     "F9": "TATİL MESAİ",
-    "B11": "TİP TAZMİNATI",
-    "C11": 0,
+    "G9": 0,
+    "B11": "TİP SAYISI",
+    "C11": 3,
     "F11": "KÜMÜLE GELİR",
+    "G11": 0,
     "B13": "İKRAMİYE",
     "C13": "YOK",
     "F13": "VERGİ DEVİRİ",
+    "G13": 0,
     "B15": "ÜNVAN",
-    "C15": "YOK",
+    "C15": "BAŞTEKNİSYEN",
     "F15": "RAPOR/MAZERET",
     "G15": 0,
-    "F17": "GELİR MATRAHI",
-    "G17": "=IFS(C3=\"TDP\",TDP!K7,C3=\"TDP/QM\",TDP!K7,C3=\"CQM\",'10.0'!K7,C3=\"QM\",'10.0'!K7,C3=\"C/S\",'10.3'!K7,C3=\"S/S\",'10.3'!K7)",
+    "B17": "YETKİ",
+    "C17": "YOK",
+    "F17": "UÇUŞ GÖREVİ",
+    "G17": 0,
+    "F18": "GELİR MATRAHI",
+    "G18": "=IFS(C3=\"TDP\",TDP!K7,C3=\"TDP/QM\",TDP!K7,C3=\"CQM\",'10.0'!K7,C3=\"QM\",'10.0'!K7,C3=\"C/S\",'10.3'!K7,C3=\"S/S\",'10.3'!K7)",
     "B19": "TOPLAM BÜRÜT",
     "C19": "=IFS(C3=\"TDP\",TDP!E29,C3=\"TDP/QM\",TDP!E29,C3=\"CQM\",'10.0'!E29,C3=\"QM\",'10.0'!E29,C3=\"C/S\",'10.3'!E29,C3=\"S/S\",'10.3'!E29)",
     "F19": "NET ÜCRET",
-    "G19": "=IFS(C3=\"TDP\",TDP!K29,C3=\"TDP/QM\",TDP!K29,C3=\"CQM\",'10.0'!K29,C3=\"QM\",'10.0'!K29,C3=\"C/S\",'10.3'!K29,C3=\"S/S\",'10.3'!K29)",
-    "G3": 0,
-    "G5": 0,
-    "G7": 0,
-    "G9": 0,
-    "G11": 0,
-    "G13": 0
+    "G19": "=IFS(C3=\"TDP\",TDP!K29,C3=\"TDP/QM\",TDP!K29,C3=\"CQM\",'10.0'!K29,C3=\"QM\",'10.0'!K29,C3=\"C/S\",'10.3'!K29,C3=\"S/S\",'10.3'!K29)"
    },
    "10.3": {
     "B1": "KAZANÇLAR",
     "G1": "KESİNTİLER",
     "J1": "DİĞER BİLGİLER",
-    "M1": "MESAİ ÜCRETLERİ (BRÜT ÜCRET)",
     "R1": "A0",
     "S1": "=X1*(1+(C33/100))",
     "U1": 10,
@@ -288,8 +317,6 @@ window.NETLY_CONFIG = {
     "H3": "=K5*0.01",
     "J3": "Vergi Matrahı",
     "K3": "=E29-H20-H3-H4-H7-14",
-    "M3": "3 Saat Gündüz",
-    "N3": "=((E3+E4+E8+E13)/180)*1.75*3",
     "R3": "A",
     "S3": "=X3*(1+(C33/100))",
     "U3": 12,
@@ -314,8 +341,6 @@ window.NETLY_CONFIG = {
     "H5": "=IF(K7<=M14,((K7-K6)*0.15),IF(AND(K7>M14,K7<M15,K6<M14),((M14-K6)*0.15+(K7-M14)*0.2),(IF(AND(K7>M14,K7<M15),(K7-K6)*0.2,IF(AND(K7>=M15,K7<M16,K6<M15),((M15-K6)*0.2+(K7-M15)*0.27),IF(AND(K7>M15,K7<M16),(K7-K6)*0.27,IF(AND(K7>=M16,K7<M17,K6<M16),((M16-K6)*0.27+(K7-M16)*0.35),IF(AND(K7>M17,K7<6000000,K6<M17),(M17-K6)*0.35+(K7-M17)*0.4,IF(K7>M17,(K7-K6)*0.4,(K7-K6)*0.35)))))))))-K11",
     "J5": "Prime  Esas Kazanç Tutarı",
     "K5": "=IF(K15>K14,K14,K15)",
-    "M5": "3 Saat Gece",
-    "N5": "=((E3+E4+E8+E13)/180)*2.5*3",
     "R5": "C",
     "S5": "=X5*(1+(C33/100))",
     "U5": 14,
@@ -332,15 +357,13 @@ window.NETLY_CONFIG = {
     "V6": "=Z6*(1+(C33/100))",
     "X6": 161691.04514592,
     "Z6": 63689.70095353153,
-    "B7": "Vardiya Primi + Revizyon Pirimi",
+    "B7": "Vardiya Primi",
     "D7": "=K20",
-    "E7": "=IFS('MAAŞ'!C9=2,18000,'MAAŞ'!C9=3,22000,'MAAŞ'!C9=\"PAZARLI\",30000)",
+    "E7": "=IFS('MAAŞ'!C9=2,S32,'MAAŞ'!C9=3,S33,'MAAŞ'!C9=\"2 (PAZAR)\",S34,'MAAŞ'!C9=\"3 (PAZAR)\",S35)",
     "G7": "Sendika Aidatı",
     "H7": "=IF(((E3+E4)*0.0222)>3650,3650,(E3+E4)*0.0222)",
     "J7": "Kümüle Gelir Vergisi Matrahı",
     "K7": "=K6+K3",
-    "M7": "Cumartesi 8 Saat",
-    "N7": "=((E3+E4+E8+E13)/180)*1.75*8",
     "R7": "E",
     "S7": "=X7*(1+(C33/100))",
     "U7": 16,
@@ -363,8 +386,6 @@ window.NETLY_CONFIG = {
     "H9": "=SUM(H3:H7)",
     "J9": "Sendika Kesintisi Muafiyeti",
     "K9": "=H7",
-    "M9": "C.tesi (4/12) 8 Saat",
-    "N9": "=(((E3+E4+E8+E13)/180)*1.75*4)+(((E3+E4+E8+E13)/180)*2.5*4)",
     "R9": "G",
     "S9": "=X9*(1+(C33/100))",
     "U9": 18,
@@ -385,8 +406,6 @@ window.NETLY_CONFIG = {
     "E11": "=((E3+E4+E16)/240)*2*('MAAŞ'!G9)",
     "J11": "Gelir Vergisi İndirimi",
     "K11": 4211,
-    "M11": "Resmi Tatil Günleri",
-    "N11": "=((E3+E4+E8+E13)/240)*2*8",
     "R11": "I",
     "S11": "=X11*(1+(C33/100))",
     "U11": 20,
@@ -436,8 +455,8 @@ window.NETLY_CONFIG = {
     "V15": "=Z15*(1+(C33/100))",
     "X15": 258847.9402869562,
     "Z15": 75806.66856049691,
-    "B16": "BaşTek/Şeflik/MCC/Boardman/C kategori",
-    "E16": "=IFS('MAAŞ'!C15 = \"ŞEF\",S19,'MAAŞ'!C15 = \"MCC\",10000,'MAAŞ'!C15 = \"BOARDMAN\",10000,'MAAŞ'!C15 = \"C KATEGORİ\",25000,'MAAŞ'!C15 = \"BAŞTEKNİSYEN\",25000,'MAAŞ'!C15 = \"YOK\",0)",
+    "B16": "Ünvan",
+    "E16": "=IFS('MAAŞ'!C15 = \"ŞEF\",S21,'MAAŞ'!C15 = \"BOARDMAN\",S25,'MAAŞ'!C15 = \"C KATEGORİ\",S23,'MAAŞ'!C15 = \"BAŞTEKNİSYEN\",S22,'MAAŞ'!C15 = \"YOK\",0,'MAAŞ'!C15 = \"TEKNİK ÖĞRETMEN\",S24,'MAAŞ'!C15 = \"KALİTE\",S24)",
     "G16": "DİĞER  KESİNTİLER",
     "J16": "Sonraki Aya Devir",
     "K16": "=IF(K15>K14,K15-K14,0)",
@@ -449,6 +468,8 @@ window.NETLY_CONFIG = {
     "V16": "=Z16*(1+(C33/100))",
     "X16": 274245.8197410064,
     "Z16": 77008.60260789236,
+    "B17": "Yetki",
+    "E17": "=IFS('MAAŞ'!C17 = \"MCC\",S26,'MAAŞ'!C17 = \"ENG RUN UP\",S27, 'MAAŞ'!C17 = \"YOK\",0, 'MAAŞ'!C17 = \"KALİBRASYON\",0, 'MAAŞ'!C17 = \"A KATEGORİ\",0)",
     "G17": "İşv.Özel Sğlk.Sig. Kesintisiz",
     "H17": "=E21-20",
     "J17": "İlgili Ayın Devir Sigorta Matrahı",
@@ -476,15 +497,12 @@ window.NETLY_CONFIG = {
     "K19": "='MAAŞ'!G15",
     "M19": 297270,
     "N19": "SGK TAVAN ÜCERTİ",
-    "R19": "ŞEFLİK",
-    "S19": "=X19*(1+(C35/100))",
     "U19": 28,
     "V19": "=Z19*(1+(C33/100))",
-    "X19": 58880,
     "Z19": 81124.94664238121,
     "B20": "Uçuş Görev Ücreti",
-    "C20": 0,
-    "E20": "=(C20*2482)",
+    "C20": "='MAAŞ'!G17",
+    "E20": "=(C20*S29)",
     "G20": "Diğer Kesintiler Toplamı",
     "H20": "=(H17+H18)",
     "J20": "Bordro Günü",
@@ -497,41 +515,78 @@ window.NETLY_CONFIG = {
     "Z20": 82395.69981632527,
     "B21": "İşv.Özel Sğlk.Sig.",
     "E21": 2653,
+    "R21": "ŞEFLİK",
+    "S21": 58880,
     "U21": 30,
     "V21": "=Z21*(1+(C33/100))",
+    "X21": 58880,
     "Z21": 83904.91926598425,
     "B22": "Diğer Ödemeler (Sağlık sigortası vs)",
     "E22": "='MAAŞ'!G3",
+    "R22": "BAŞTEKNİSYEN",
+    "S22": 25000,
     "U22": 31,
     "V22": "=Z22*(1+(C33/100))",
+    "X22": 25000,
     "Z22": 85180.4737743387,
     "B23": "Yakıt Ücreti",
     "E23": 0,
+    "R23": "C KATEGORİ",
+    "S23": 25000,
     "U23": 32,
     "V23": "=Z23*(1+(C33/100))",
+    "X23": 25000,
     "Z23": 86467.23139631732,
     "B24": "Harcırah ve Ek Ödemeler",
     "E24": 0,
+    "R24": "TEKNİK ÖĞRETMEN/ KALİTE",
+    "S24": 15000,
     "U24": 33,
     "V24": "=Z24*(1+(C33/100))",
+    "X24": 15000,
     "Z24": 88050.07130693532,
+    "R25": "BOARDMAN",
+    "S25": 35000,
     "U25": 34,
     "V25": "=Z25*(1+(C33/100))",
+    "X25": 35000,
     "Z25": 89183.18622778215,
+    "R26": "MCC",
+    "S26": 10000,
     "U26": 35,
     "V26": "=Z26*(1+(C33/100))",
+    "X26": 10000,
     "Z26": 90625.186995696,
+    "R27": "ENGINE RUN-UP",
+    "S27": 7500,
+    "X27": 7500,
     "B29": "Toplam Brüt",
     "E29": "=SUM(E19+E20+E21+E23+E24)",
     "G29": "Toplam Kesintiler",
     "H29": "=H9+H17",
     "J29": "Net Ücret",
     "K29": "=(E29-H29)",
+    "R29": "UCUŞ/ GÖREV",
+    "S29": 2482,
+    "X29": 2482,
+    "R32": "2'Li VARDİYA",
+    "S32": 18000,
+    "X32": 18000,
     "B33": "TOPLAM ZAM",
     "C33": "=C34+C35",
+    "R33": "3'LÜ VARDİYA",
+    "S33": 22000,
+    "X33": 22000,
     "B34": "TİS İLAVE ZAM",
     "C34": "=C35*0.03",
+    "R34": "2'Li VARDİYA (PAZARLI)",
+    "S34": 22000,
+    "X34": 22000,
     "B35": "6 AYLIK ENF FARKI",
+    "C35": 0,
+    "R35": "3'LÜ VARDİYA (PAZARLI)",
+    "S35": 30000,
+    "X35": 30000,
     "B36": "EK YETKİ PİRİMİ, ŞEFLİK PRİMİ VE SOSYAL YARDIM SADECE ENF FARKI KADAR ZAM ALIR",
     "B37": "2026 2. 6 AYLIK ENFLASYON",
     "C37": 8.29
@@ -540,7 +595,6 @@ window.NETLY_CONFIG = {
     "B1": "KAZANÇLAR",
     "G1": "KESİNTİLER",
     "J1": "DİĞER BİLGİLER",
-    "M1": "MESAİ ÜCRETLERİ (BRÜT ÜCRET)",
     "R1": "A0",
     "S1": "=X1*(1+(C33/100))",
     "U1": 10,
@@ -566,8 +620,6 @@ window.NETLY_CONFIG = {
     "H3": "=K5*0.01",
     "J3": "Vergi Matrahı",
     "K3": "=E29-H22-H3-H4-H7-14",
-    "M3": "3 Saat Gündüz",
-    "N3": "=((E3+E4+E8+E13)/180)*1.75*3",
     "R3": "A",
     "S3": "=X3*(1+(C33/100))",
     "U3": 12,
@@ -592,8 +644,6 @@ window.NETLY_CONFIG = {
     "H5": "=IF(K7<=M14,((K7-K6)*0.15),IF(AND(K7>M14,K7<M15,K6<M14),((M14-K6)*0.15+(K7-M14)*0.2),(IF(AND(K7>M14,K7<M15),(K7-K6)*0.2,IF(AND(K7>=M15,K7<M16,K6<M15),((M15-K6)*0.2+(K7-M15)*0.27),IF(AND(K7>M15,K7<M16),(K7-K6)*0.27,IF(AND(K7>=M16,K7<M17,K6<M16),((M16-K6)*0.27+(K7-M16)*0.35),IF(AND(K7>M17,K7<6000000,K6<M17),(M17-K6)*0.35+(K7-M17)*0.4,IF(K7>M17,(K7-K6)*0.4,(K7-K6)*0.35)))))))))-K11",
     "J5": "Prime  Esas Kazanç Tutarı",
     "K5": "=IF(K15>K14,K14,K15)",
-    "M5": "3 Saat Gece",
-    "N5": "=((E3+E4+E8+E13)/180)*2.5*3",
     "R5": "C",
     "S5": "=X5*(1+(C33/100))",
     "U5": 14,
@@ -610,15 +660,13 @@ window.NETLY_CONFIG = {
     "V6": "=Z6*(1+(C33/100))",
     "X6": 109509.37033152001,
     "Z6": 63689.70095353153,
-    "B7": "Vardiya Primi + Revizyon Pirimi",
+    "B7": "Vardiya Primi",
     "D7": "=K20",
-    "E7": "=IFS('MAAŞ'!C9=2,18000,'MAAŞ'!C9=3,22000,'MAAŞ'!C9=\"PAZARLI\",30000)",
+    "E7": "=IFS('MAAŞ'!C9=2,S32,'MAAŞ'!C9=3,S33,'MAAŞ'!C9=\"2 (PAZAR)\",S34,'MAAŞ'!C9=\"3 (PAZAR)\",S35)",
     "G7": "Sendika Aidatı",
     "H7": "=IF(((E3+E4)*0.0222)>3650,3650,(E3+E4)*0.0222)",
     "J7": "Kümüle Gelir Vergisi Matrahı",
     "K7": "=K6+K3",
-    "M7": "Cumartesi 8 Saat",
-    "N7": "=((E3+E4+E8+E13)/180)*1.75*8",
     "R7": "E",
     "S7": "=X7*(1+(C33/100))",
     "U7": 16,
@@ -641,8 +689,6 @@ window.NETLY_CONFIG = {
     "H9": "=SUM(H3:H7)",
     "J9": "Sendika Kesintisi Muafiyeti",
     "K9": "=H7",
-    "M9": "C.tesi (4/12) 8 Saat",
-    "N9": "=(((E3+E4+E8+E13)/180)*1.75*4)+(((E3+E4+E8+E13)/180)*2.5*4)",
     "R9": "G",
     "S9": "=X9*(1+(C33/100))",
     "U9": 18,
@@ -663,8 +709,6 @@ window.NETLY_CONFIG = {
     "E11": "=((E3+E4+E18)/240)*2*('MAAŞ'!G9)",
     "J11": "Gelir Vergisi İndirimi",
     "K11": 4211,
-    "M11": "Resmi Tatil Günleri",
-    "N11": "=((E3+E4+E8+E13)/240)*2*8",
     "R11": "I",
     "S11": "=X11*(1+(C33/100))",
     "U11": 20,
@@ -704,8 +748,8 @@ window.NETLY_CONFIG = {
     "V14": "=Z14*(1+(C33/100))",
     "X14": 157629.40913718494,
     "Z14": 74523.1118281252,
-    "B15": "BaşTek/Şeflik/MCC/Boardman/C kategori",
-    "E15": "=IFS('MAAŞ'!C15 = \"ŞEF\",S19,'MAAŞ'!C15 = \"MCC\",10000,'MAAŞ'!C15 = \"BOARDMAN\",10000,'MAAŞ'!C15 = \"C KATEGORİ\",25000,'MAAŞ'!C15 = \"BAŞTEKNİSYEN\",25000,'MAAŞ'!C15 = \"YOK\",0)",
+    "B15": "Ünvan",
+    "E15": "=IFS('MAAŞ'!C15 = \"ŞEF\",0,'MAAŞ'!C15 = \"BOARDMAN\",S23,'MAAŞ'!C15 = \"C KATEGORİ\",0,'MAAŞ'!C15 = \"BAŞTEKNİSYEN\",S22,'MAAŞ'!C15 = \"YOK\",0,'MAAŞ'!C15 = \"TEKNİK ÖĞRETMEN\",0,'MAAŞ'!C15 = \"KALİTE\",0)",
     "J15": "Vergiye Tabii Ücret",
     "K15": "=E29-E19-E20-E22+K13",
     "M15": 400000,
@@ -716,6 +760,8 @@ window.NETLY_CONFIG = {
     "V15": "=Z15*(1+(C33/100))",
     "X15": 161617.7175873973,
     "Z15": 75806.66856049691,
+    "B16": "Yetki",
+    "E16": "=IFS('MAAŞ'!C17 = \"MCC\",S24,'MAAŞ'!C17 = \"ENG RUN UP\",0, 'MAAŞ'!C17 = \"YOK\",0, 'MAAŞ'!C17 = \"KALİBRASYON\",S25, 'MAAŞ'!C17 = \"A KATEGORİ\",S26)",
     "J16": "Sonraki Aya Devir",
     "K16": "=IF(K15>K14,K15-K14,0)",
     "M16": 1500000,
@@ -739,9 +785,9 @@ window.NETLY_CONFIG = {
     "X17": 177330.88466772827,
     "Z17": 78537.02739519284,
     "B18": "Uçuş Görev Ücreti",
-    "C18": 0,
-    "E18": "=(C18*2482)",
-    "G18": "DİĞER  KESİNTİLER",
+    "C18": "='MAAŞ'!G17",
+    "E18": "=(C18*S28)",
+    "G18": "Diğer Kesintiler Toplamı",
     "J18": "---------------------------------------",
     "K18": "--------------------",
     "M18": 33030,
@@ -780,33 +826,63 @@ window.NETLY_CONFIG = {
     "B22": "Harcırah ve Ek Ödemeler",
     "G22": "Diğer Kesintiler Toplamı",
     "H22": "=(H19+H20)",
+    "R22": "BAŞTEKNİSYEN",
+    "S22": 25000,
     "U22": 31,
     "V22": "=Z22*(1+(C33/100))",
+    "X22": 25000,
     "Z22": 85180.4737743387,
+    "R23": "BOARDMAN",
+    "S23": 31000,
     "U23": 32,
     "V23": "=Z23*(1+(C33/100))",
+    "X23": 31000,
     "Z23": 86467.23139631732,
+    "R24": "MCC",
+    "S24": 6000,
     "U24": 33,
     "V24": "=Z24*(1+(C33/100))",
+    "X24": 6000,
     "Z24": 88050.07130693532,
+    "R25": "KALİBRASYON",
+    "S25": 7500,
     "U25": 34,
     "V25": "=Z25*(1+(C33/100))",
+    "X25": 7500,
     "Z25": 89183.18622778215,
+    "R26": "A KATEGORİ",
+    "S26": 5000,
     "U26": 35,
     "V26": "=Z26*(1+(C33/100))",
+    "X26": 5000,
     "Z26": 90625.186995696,
+    "R28": "UCUŞ/ GÖREV",
+    "S28": 2482,
+    "X28": 2482,
     "B29": "Toplam Brüt",
     "E29": "=SUM(E17+E18+E19+E22)",
     "G29": "Toplam Kesintiler",
     "H29": "=H9+H19",
     "J29": "Net Ücret",
     "K29": "=(E29-H29)",
+    "R32": "2'Li VARDİYA",
+    "S32": 18000,
+    "X32": 18000,
     "B33": "TOPLAM ZAM",
     "C33": "='10.3'!C33",
+    "R33": "3'LÜ VARDİYA",
+    "S33": 22000,
+    "X33": 22000,
     "B34": "TİS İLAVE ZAM",
     "C34": "='10.3'!C34",
+    "R34": "2'Li VARDİYA (PAZARLI)",
+    "S34": 22000,
+    "X34": 22000,
     "B35": "6 AYLIK ENF FARKI",
-    "C35": "='10.3'!C35"
+    "C35": "='10.3'!C35",
+    "R35": "3'LÜ VARDİYA (PAZARLI)",
+    "S35": 30000,
+    "X35": 30000
    },
    "TDP": {
     "B1": "KAZANÇLAR",
@@ -882,9 +958,9 @@ window.NETLY_CONFIG = {
     "V6": "=Z6*(1+(C33/100))",
     "X6": 55972.356111266694,
     "Z6": 63689.70095353153,
-    "B7": "Vardiya Primi + Revizyon Pirimi",
+    "B7": "Vardiya Primi",
     "D7": "=30",
-    "E7": "=IFS('MAAŞ'!C9=2,18000,'MAAŞ'!C9=3,22000,'MAAŞ'!C9=\"PAZARLI\",30000)",
+    "E7": "=IFS('MAAŞ'!C9=2,S32,'MAAŞ'!C9=3,S33,'MAAŞ'!C9=\"2 (PAZAR)\",S34,'MAAŞ'!C9=\"3 (PAZAR)\",S35)",
     "G7": "Sendika Aidatı",
     "H7": "=IF(((E3+E4)*0.0222)>3650,3650,(E3+E4)*0.0222)",
     "J7": "Kümüle Gelir Vergisi Matrahı",
@@ -1072,12 +1148,24 @@ window.NETLY_CONFIG = {
     "H29": "=H9+H19",
     "J29": "Net Ücret",
     "K29": "=(E29-H29)",
+    "R32": "2'Li VARDİYA",
+    "S32": 18000,
+    "X32": 18000,
     "B33": "TOPLAM ZAM",
     "C33": "='10.3'!C33",
+    "R33": "3'LÜ VARDİYA",
+    "S33": 22000,
+    "X33": 22000,
     "B34": "TİS İLAVE ZAM",
     "C34": "='10.3'!C34",
+    "R34": "2'Li VARDİYA (PAZARLI)",
+    "S34": 22000,
+    "X34": 22000,
     "B35": "6 AYLIK ENF FARKI",
-    "C35": "='10.3'!C35"
+    "C35": "='10.3'!C35",
+    "R35": "3'LÜ VARDİYA (PAZARLI)",
+    "S35": 30000,
+    "X35": 30000
    }
   }
  },
@@ -1256,7 +1344,7 @@ window.NETLY_CONFIG = {
   ],
   "tables": [
    {
-    "title": "TDP · İş/Uçuş taban tablosu (zamsız)",
+    "title": "TDP · İş/Uçuş, ünvan, yetki ve vardiya tablosu (zamsız / sabit)",
     "sheet": "TDP",
     "rows": [
      {
@@ -1330,6 +1418,22 @@ window.NETLY_CONFIG = {
      {
       "label": "SOSYAL",
       "cell": "X21"
+     },
+     {
+      "label": "2'Li VARDİYA",
+      "cell": "S32"
+     },
+     {
+      "label": "3'LÜ VARDİYA",
+      "cell": "S33"
+     },
+     {
+      "label": "2'Li VARDİYA (PAZARLI)",
+      "cell": "S34"
+     },
+     {
+      "label": "3'LÜ VARDİYA (PAZARLI)",
+      "cell": "S35"
      }
     ],
     "unit": "₺"
@@ -1446,7 +1550,7 @@ window.NETLY_CONFIG = {
     "unit": "₺"
    },
    {
-    "title": "10.0 · İş/Uçuş taban tablosu (zamsız)",
+    "title": "10.0 · İş/Uçuş, ünvan, yetki ve vardiya tablosu (zamsız / sabit)",
     "sheet": "10.0",
     "rows": [
      {
@@ -1520,6 +1624,46 @@ window.NETLY_CONFIG = {
      {
       "label": "SOSYAL",
       "cell": "X21"
+     },
+     {
+      "label": "BAŞTEKNİSYEN",
+      "cell": "S22"
+     },
+     {
+      "label": "BOARDMAN",
+      "cell": "S23"
+     },
+     {
+      "label": "MCC",
+      "cell": "S24"
+     },
+     {
+      "label": "KALİBRASYON",
+      "cell": "S25"
+     },
+     {
+      "label": "A KATEGORİ",
+      "cell": "S26"
+     },
+     {
+      "label": "UCUŞ/ GÖREV",
+      "cell": "S28"
+     },
+     {
+      "label": "2'Li VARDİYA",
+      "cell": "S32"
+     },
+     {
+      "label": "3'LÜ VARDİYA",
+      "cell": "S33"
+     },
+     {
+      "label": "2'Li VARDİYA (PAZARLI)",
+      "cell": "S34"
+     },
+     {
+      "label": "3'LÜ VARDİYA (PAZARLI)",
+      "cell": "S35"
      }
     ],
     "unit": "₺"
@@ -1636,7 +1780,7 @@ window.NETLY_CONFIG = {
     "unit": "₺"
    },
    {
-    "title": "10.3 · İş/Uçuş taban tablosu (zamsız)",
+    "title": "10.3 · İş/Uçuş, ünvan, yetki ve vardiya tablosu (zamsız / sabit)",
     "sheet": "10.3",
     "rows": [
      {
@@ -1708,12 +1852,56 @@ window.NETLY_CONFIG = {
       "cell": "X17"
      },
      {
-      "label": "ŞEFLİK",
-      "cell": "X19"
-     },
-     {
       "label": "SOSYAL",
       "cell": "X20"
+     },
+     {
+      "label": "ŞEFLİK",
+      "cell": "S21"
+     },
+     {
+      "label": "BAŞTEKNİSYEN",
+      "cell": "S22"
+     },
+     {
+      "label": "C KATEGORİ",
+      "cell": "S23"
+     },
+     {
+      "label": "TEKNİK ÖĞRETMEN/ KALİTE",
+      "cell": "S24"
+     },
+     {
+      "label": "BOARDMAN",
+      "cell": "S25"
+     },
+     {
+      "label": "MCC",
+      "cell": "S26"
+     },
+     {
+      "label": "ENGINE RUN-UP",
+      "cell": "S27"
+     },
+     {
+      "label": "UCUŞ/ GÖREV",
+      "cell": "S29"
+     },
+     {
+      "label": "2'Li VARDİYA",
+      "cell": "S32"
+     },
+     {
+      "label": "3'LÜ VARDİYA",
+      "cell": "S33"
+     },
+     {
+      "label": "2'Li VARDİYA (PAZARLI)",
+      "cell": "S34"
+     },
+     {
+      "label": "3'LÜ VARDİYA (PAZARLI)",
+      "cell": "S35"
      }
     ],
     "unit": "₺"
