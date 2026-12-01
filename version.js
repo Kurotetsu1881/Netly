@@ -1,2 +1,2 @@
 /* Sürüm numarası. Her GitHub güncellemesinde bu satırı artırın: kullanıcılara "Güncelle" bildirimi bu sayede gelir. */
-self.NETLY_VERSION = '1.6.0';
+self.NETLY_VERSION = '1.6.1';

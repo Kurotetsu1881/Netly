@@ -543,7 +543,7 @@
     const valBox = h('span', { class: 'badge' });
     const sc = h('div', { class: 'sheet-scroll', tabindex: '0', 'aria-label': 'Hücre tablosu' });
     const info = (t, ok) => { msg.className = 'msg' + (ok === true ? ' ok' : ok === false ? ' err' : ''); msg.textContent = t; };
-    let dims = { r: 6, c: 4 }, extend = false, dragging = false;
+    let dims = { r: 6, c: 4 }, extend = 0, dragging = false;
     if (!S.anchor) S.anchor = S.sel;
     const A = (a) => splitAddr(a);
     const addr = (c, r) => numToCol(c) + r;
@@ -633,21 +633,69 @@
       select(addr(c, r), false, ext);
     }
     const cellOf = (el) => (el && el.closest ? el.closest('td[data-a]') : null);
-    sc.addEventListener('pointerdown', (e) => {
-      const t = e.target.closest('td[data-a],th'); if (!t) return;
+    let lastPT = 'mouse', edge = null;
+    sc.addEventListener('pointerdown', (e) => { lastPT = e.pointerType || 'mouse'; }, true);
+    const stopEdge = () => { if (edge) { clearInterval(edge); edge = null; } };
+    function pick(e) {
+      const t = e.target.closest ? e.target.closest('td[data-a],th') : null; if (!t) return;
       if (t.dataset.a) {
-        if (e.shiftKey || extend) select(t.dataset.a, true, true); else { select(t.dataset.a, true); if (e.pointerType === 'mouse') dragging = true; }
+        if (e.shiftKey) select(t.dataset.a, true, true);
+        else if (lastPT !== 'mouse' && extend === 2) { select(t.dataset.a, true, true); setExtend(0); }
+        else if (lastPT !== 'mouse' && extend === 1) { select(t.dataset.a, true); setExtend(2); }
+        else { select(t.dataset.a, true); dragging = true; }
       } else if (t.dataset.all) { S.anchor = 'A1'; select(addr(dims.c, dims.r), true, true); }
       else if (t.dataset.col) { const c = +t.dataset.col; S.anchor = addr(c, 1); select(addr(c, dims.r), true, true); }
       else if (t.dataset.row) { const r = +t.dataset.row; S.anchor = addr(1, r); select(addr(dims.c, r), true, true); }
-      if (e.pointerType === 'mouse') sc.focus({ preventScroll: true });
+    }
+    sc.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;          /* sağ tık bağlam menüsüne ayrılmıştır */
+      closeCtx(); e.preventDefault(); sc.focus({ preventScroll: true }); pick(e);   /* metin seçimini engeller */
     });
-    sc.addEventListener('pointermove', (e) => {
-      if (!dragging || e.buttons !== 1) { dragging = false; return; }
-      const td = cellOf(document.elementFromPoint(e.clientX, e.clientY)); if (td && td.dataset.a !== S.sel) select(td.dataset.a, true, true);
+    let lastXY = null;
+    const selectAt = () => { if (!lastXY) return; const td = cellOf(document.elementFromPoint(lastXY.x, lastXY.y)); if (td && td.dataset.a !== S.sel) select(td.dataset.a, true, true); };
+    sc.addEventListener('mousemove', (e) => {
+      if (!dragging) return; if (e.buttons !== 1) { dragging = false; stopEdge(); return; }
+      lastXY = { x: e.clientX, y: e.clientY }; selectAt();
+      /* yalnızca kenara çok yaklaşınca (veya dışına çıkınca) otomatik kaydır; seçim imleç altındaki hücreyi izler */
+      const rc = sc.getBoundingClientRect();
+      const dx = e.clientX > rc.right - 18 ? 14 : (e.clientX < rc.left + 46 && sc.scrollLeft > 0) ? -14 : 0;
+      const dy = e.clientY > rc.bottom - 18 ? 14 : (e.clientY < rc.top + 34 && sc.scrollTop > 0) ? -14 : 0;
+      stopEdge(); if (dx || dy) edge = setInterval(() => { sc.scrollLeft += dx; sc.scrollTop += dy; selectAt(); }, 45);
     });
-    window.addEventListener('pointerup', () => { dragging = false; });
+    window.addEventListener('mouseup', () => { dragging = false; stopEdge(); });
+    sc.addEventListener('dragstart', (e) => e.preventDefault());
     sc.addEventListener('dblclick', (e) => { if (cellOf(e.target)) { bar.focus(); bar.select(); } });
+
+    /* ---- sağ tık bağlam menüsü ---- */
+    let ctx = null;
+    function closeCtx() { if (ctx) { ctx.remove(); ctx = null; document.removeEventListener('mousedown', ctxAway, true); document.removeEventListener('keydown', ctxKey, true); window.removeEventListener('blur', closeCtx); } }
+    const ctxAway = (e) => { if (ctx && !ctx.contains(e.target)) closeCtx(); };
+    const ctxKey = (e) => { if (e.key === 'Escape') closeCtx(); };
+    sc.addEventListener('contextmenu', (e) => {
+      e.preventDefault(); closeCtx();
+      const td = cellOf(e.target);
+      if (td) { const p = A(td.dataset.a), R = rng(); if (!(p.col >= R.c1 && p.col <= R.c2 && p.row >= R.r1 && p.row <= R.r2)) select(td.dataset.a, true); }
+      const run = (fn) => () => { closeCtx(); fn(); back(); };
+      const it = (l, fn, hint) => h('button', { type: 'button', class: 'cit', onclick: run(fn) }, h('span', null, l), hint ? h('small', null, hint) : null);
+      const hd = (t) => h('div', { class: 'chd' }, t);
+      const sw = (colors, key) => h('div', { class: 'csw' }, colors.map((c) => h('button', { type: 'button', class: 'swc', style: 'background:' + c, title: c, 'aria-label': c, onclick: run(() => setColor(key, c)) })),
+        h('button', { type: 'button', class: 'cno', title: 'Rengi kaldır', onclick: run(() => setColor(key, null)) }, '✕'));
+      ctx = h('div', { class: 'ctx', role: 'menu' },
+        it('Kes', () => doCopy(true), 'Ctrl+X'), it('Kopyala', () => doCopy(false), 'Ctrl+C'), it('Yapıştır', () => doPaste('all'), 'Ctrl+V'),
+        hd('Özel yapıştır'), it('Sadece değerler', () => doPaste('values')), it('Sadece formüller', () => doPaste('formulas')), it('Formülü aynen (kaydırmadan)', () => doPaste('noshift')),
+        it('Sadece biçim', () => doPaste('formats')), it('Aktararak', () => doPaste('transpose')),
+        hd('Doldur'), it('Aşağı doldur', () => fill('down'), 'Ctrl+D'), it('Sağa doldur', () => fill('right'), 'Ctrl+R'),
+        hd('Dolgu rengi'), sw(FILLS, 'bg'), hd('Yazı rengi'), sw(FONTS, 'fg'),
+        hd('Biçim'), h('div', { class: 'crow' }, h('button', { type: 'button', class: 'tbtn b', onclick: run(() => toggle('b')) }, 'B'), h('button', { type: 'button', class: 'tbtn i', onclick: run(() => toggle('i')) }, 'I'),
+          h('button', { type: 'button', class: 'tbtn', title: 'Sola', onclick: run(() => setAlign('l')) }, '⇤'), h('button', { type: 'button', class: 'tbtn', title: 'Ortala', onclick: run(() => setAlign('c')) }, '↔'), h('button', { type: 'button', class: 'tbtn', title: 'Sağa', onclick: run(() => setAlign('r')) }, '⇥')),
+        hd('Temizle'), it('İçeriği sil', () => clearSel('values'), 'Del'), it('Biçimi temizle', () => clearSel('formats')), it('Hepsini temizle', () => clearSel('all')),
+        hd('Düzen'), it('Geri al', doUndo, 'Ctrl+Z'), it('Yinele', doRedo, 'Ctrl+Y'));
+      document.body.appendChild(ctx);
+      const w = ctx.offsetWidth, hh = ctx.offsetHeight;
+      ctx.style.left = Math.max(6, Math.min(e.clientX, innerWidth - w - 6)) + 'px'; ctx.style.top = Math.max(6, Math.min(e.clientY, innerHeight - hh - 6)) + 'px';
+      document.addEventListener('mousedown', ctxAway, true); document.addEventListener('keydown', ctxKey, true); window.addEventListener('blur', closeCtx);
+    });
+    sc.addEventListener('scroll', closeCtx);
 
     /* ---- kopyala / kes / yapıştır ---- */
     function collect(cut) {
@@ -780,8 +828,8 @@
             h('button', { type: 'button', class: 'tit', onclick: () => { d.open = false; setColor(key, null); back(); } }, key === 'bg' ? 'Dolgu yok' : 'Otomatik'))));
       return d;
     };
-    const rangeBtn = h('button', { class: 'tbtn', type: 'button', title: 'Dokunmatik ekranda aralık seçmek için açın; sonra başlangıç ve bitiş hücrelerine dokunun', 'aria-pressed': 'false',
-      onclick: () => { extend = !extend; rangeBtn.setAttribute('aria-pressed', String(extend)); info(extend ? 'Aralık modu açık: başlangıç hücresine dokunun, sonra bitiş hücresine.' : ''); } }, '⛶ Aralık');
+    const rangeBtn = h('button', { class: 'tbtn', type: 'button', title: 'Yalnızca dokunmatik ekran için: açın, başlangıç hücresine sonra bitiş hücresine dokunun. Mouse ile sürükleyin veya Shift+tıklayın.', 'aria-pressed': 'false', onclick: () => setExtend(extend ? 0 : 1) }, '⛶ Dokunarak aralık');
+    function setExtend(v) { extend = v; rangeBtn.setAttribute('aria-pressed', String(v > 0)); rangeBtn.classList.toggle('on', v > 0); info(v === 1 ? 'Başlangıç hücresine dokunun.' : v === 2 ? 'Şimdi bitiş hücresine dokunun.' : ''); }
     const toolbar = h('div', { class: 'tools', role: 'toolbar', 'aria-label': 'Hücre araçları' },
       tb('↶', 'Geri al (Ctrl+Z)', doUndo), tb('↷', 'Yinele (Ctrl+Y)', doRedo), h('span', { class: 'tsep' }),
       tb('Kopyala', 'Kopyala (Ctrl+C)', () => doCopy(false)), tb('Kes', 'Kes / taşı (Ctrl+X)', () => doCopy(true)),
