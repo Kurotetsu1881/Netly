@@ -662,7 +662,8 @@
       const dy = e.clientY > rc.bottom - 18 ? 14 : (e.clientY < rc.top + 34 && sc.scrollTop > 0) ? -14 : 0;
       stopEdge(); if (dx || dy) edge = setInterval(() => { sc.scrollLeft += dx; sc.scrollTop += dy; selectAt(); }, 45);
     });
-    window.addEventListener('mouseup', () => { dragging = false; stopEdge(); });
+    if (S.mouseUp) window.removeEventListener('mouseup', S.mouseUp);
+    S.mouseUp = () => { dragging = false; stopEdge(); }; window.addEventListener('mouseup', S.mouseUp);
     sc.addEventListener('dragstart', (e) => e.preventDefault());
     sc.addEventListener('dblclick', (e) => { if (cellOf(e.target)) { bar.focus(); bar.select(); } });
 
@@ -804,6 +805,7 @@
       else if (k.startsWith('Arrow')) { e.preventDefault(); move(k === 'ArrowRight' ? 1 : k === 'ArrowLeft' ? -1 : 0, k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0, e.shiftKey); }
       else if (k === 'Tab') { e.preventDefault(); move(e.shiftKey ? -1 : 1, 0); }
       else if (k === 'Enter' || k === 'F2') { e.preventDefault(); bar.focus(); bar.select(); }
+      else if (!mod && !e.altKey && k.length === 1) { e.preventDefault(); bar.focus(); bar.value = k; }   /* Excel gibi: yazmaya başlayınca hücreyi düzenle */
     });
     sc.addEventListener('paste', (e) => {
       e.preventDefault(); const t = (e.clipboardData && e.clipboardData.getData('text')) || '';
