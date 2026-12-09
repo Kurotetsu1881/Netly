@@ -57,7 +57,6 @@
     const common = [];
     [[14, 15], [15, 20], [16, 27], [17, 35]].forEach(([r, rate]) => common.push({ label: 'Gelir vergisi %' + rate + ' dilimi üst sınırı', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'M' + r })) }));
     common.push({ label: 'Brüt asgari ücret', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'M18' })) });
-    common.push({ label: 'SGK tavan ücreti', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'M19' })) });
     common.push({ label: 'Gelir vergisi indirimi', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'K11' })) });
     if (names.every((n) => typeof sheets[n].X37 === 'number')) common.push({ label: 'Sendika aidatı tavanı (zamsız)', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'X37' })) });
     return [zam,
@@ -68,7 +67,7 @@
     if (!c || !c.ui || !c.admin || !c.workbook) return c;
     if (!c.ui.projection) c.ui.projection = { months: 6, bonusMonths: [3, 6], cumulCell: 'G11', carryCell: 'G13', bonusCell: 'C13', bonusOn: 'VAR', bonusOff: 'YOK', carryOut: 'K16' };
     if (!c.admin.styles || typeof c.admin.styles !== 'object') c.admin.styles = {};
-    if ((c.admin.quickVersion | 0) < 3) { c.admin.quick = buildQuick(c.workbook.sheets || {}, c.admin.quick); c.admin.quickVersion = 3; }
+    if ((c.admin.quickVersion | 0) < 4) { c.admin.quick = buildQuick(c.workbook.sheets || {}, c.admin.quick); c.admin.quickVersion = 4; }
     return c;
   }
 
