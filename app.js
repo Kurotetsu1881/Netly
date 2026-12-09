@@ -59,6 +59,7 @@
     common.push({ label: 'Brüt asgari ücret', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'M18' })) });
     common.push({ label: 'SGK tavan ücreti', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'M19' })) });
     common.push({ label: 'Gelir vergisi indirimi', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'K11' })) });
+    if (names.every((n) => typeof sheets[n].X37 === 'number')) common.push({ label: 'Sendika aidatı tavanı (zamsız)', unit: '₺', targets: names.map((n) => ({ sheet: n, cell: 'X37' })) });
     return [zam,
       { title: 'Yasal sabitler ve limitler (tüm gruplar için ortak — tek kalemde güncellenir)', fields: common },
       { title: 'Grup bazlı: İşveren özel sağlık sigortası', fields: names.map((n) => ({ label: n + ' grubu', sheet: n, cell: GROUP_HEALTH[n], unit: '₺' })) }];
@@ -67,7 +68,7 @@
     if (!c || !c.ui || !c.admin || !c.workbook) return c;
     if (!c.ui.projection) c.ui.projection = { months: 6, bonusMonths: [3, 6], cumulCell: 'G11', carryCell: 'G13', bonusCell: 'C13', bonusOn: 'VAR', bonusOff: 'YOK', carryOut: 'K16' };
     if (!c.admin.styles || typeof c.admin.styles !== 'object') c.admin.styles = {};
-    if ((c.admin.quickVersion | 0) < 2) { c.admin.quick = buildQuick(c.workbook.sheets || {}, c.admin.quick); c.admin.quickVersion = 2; }
+    if ((c.admin.quickVersion | 0) < 3) { c.admin.quick = buildQuick(c.workbook.sheets || {}, c.admin.quick); c.admin.quickVersion = 3; }
     return c;
   }
 
@@ -154,7 +155,9 @@
   }
   const isDirty = () => JSON.stringify(exportCfg(S.cfg)) !== S.pubJSON;
   const saveDraft = debounce(() => { store.set('netly.draft', exportCfg(S.cfg)); refreshAdminBadges(); }, 350);
-  function touch() { S.wb.clear(); saveDraft(); refreshPreview(); refreshAdminBadges(); }
+  let draftTimer = 0;
+  function touch() { S.wb.clear(); clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 300); refreshPreview(); refreshAdminBadges(); }
+  window.addEventListener('pagehide', () => { if (draftTimer) { clearTimeout(draftTimer); draftTimer = 0; try { saveDraft(); } catch (e) { /* yok say */ } } });
 
   /* ================= Hesap sonuçları ================= */
   const resVal = (k) => S.wb.get(MAAS, S.cfg.ui.result[k]);
